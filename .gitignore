@@ -1,0 +1,16 @@
+# Apple / Broadcom firmware and calibration data must not be committed
+*.hex
+*.hcd
+*.dfu
+brcmfmac*.txt
+
+# build output and logs
+*.ko
+*.o
+*.mod
+*.mod.c
+*.cmd
+Module.symvers
+modules.order
+*.log
+__pycache__/
