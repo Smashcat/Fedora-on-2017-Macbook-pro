@@ -100,6 +100,23 @@ build tools, and stops if a newer kernel needs a reboot. Then:
 - The file sets the card's MAC address to its generic default, `00:90:4c:0d:f4:3e`. If two such
   machines share a network, give each its own with `WIFI_MAC=aa:bb:cc:dd:ee:ff` on the first install.
 
+### Installing the Wi-Fi file by hand
+
+Only needed if the script warns that it could not download or verify the file.
+
+    wget -O brcmfmac43602-pcie.txt https://gist.githubusercontent.com/MikeRatcliffe/9614c16a8ea09731a9d5e91685bd8c80/raw/bd7af7c6f01df3ccee1471d36cb8df15d618a6aa/brcmfmac43602-pcie.txt
+    echo "b109f3e6663b0e888c2559e36f7e0109f2a3a6b9765786d11f849f16d4b32d06  brcmfmac43602-pcie.txt" | sha256sum -c
+
+Continue only if that prints `OK`:
+
+    sed -i -e 's/\r$//' -e 's/^macaddr=.*/macaddr=00:90:4c:0d:f4:3e/' brcmfmac43602-pcie.txt
+    sudo install -m 644 brcmfmac43602-pcie.txt /lib/firmware/brcm/
+    sudo reboot
+
+If the gist has gone, look for a `brcmfmac43602-pcie.txt` in the comments and attachments of the
+kernel bug above. Such a file will not match the checksum, so read it before installing it, and
+treat it as untested.
+
 ## After every kernel update
 
 The audio driver is **not** rebuilt automatically. Boot the new kernel, then:
