@@ -3,10 +3,11 @@
 A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 2017 MacBook Pro
 (`MacBookPro14,3`, T1 chip, Intel + AMD Radeon graphics).
 
-> **Tested on one machine only**: MacBookPro14,3, Fedora 45 Workstation with KDE Plasma, kernels 7.3.6 and 7.3.8, December 2026.
-> The fixes were worked out step by step, and the script in its current form **has not been run
-> end to end on a fresh install**. Back up your data, read the script before running it, and use
-> it at your own risk. This is not affiliated with Apple or the Fedora Project.
+> **Tested on one machine only**: MacBookPro14,3, Fedora 45, December 2026. The script has been run
+> from start to finish on a clean **Fedora Workstation** install with the default GNOME desktop
+> (kernel 7.3.8), and the result worked without extra steps. The fixes were developed on the same
+> machine with KDE Plasma (kernels 7.3.6 and 7.3.8). Back up your data, read the script before
+> running it, and use it at your own risk. This is not affiliated with Apple or the Fedora Project.
 
 ## Status
 
@@ -19,7 +20,7 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file |
 | Touch Bar | Esc, brightness, volume and media keys appear, including after a reboot |
 | USB-C hot-plugging | A USB drive can be unplugged and replugged repeatedly |
-| Suspend / resume | Works with the fixes (three lid-close tests). Hibernate not tested. See [Sleep](#sleep) |
+| Suspend / resume | Works with the fixes, in short tests. Hibernate not tested. See [Sleep](#sleep) |
 | Bluetooth | **Poor, not fixed**. See [bluetooth/](bluetooth/README.md) |
 | Webcam | Works |
 | Touch ID, custom Touch Bar graphics, ambient light sensor | Not supported or not set up |
@@ -43,8 +44,8 @@ partition (about 50 GB).
 
 ### Install Fedora
 
-The test machine runs **Fedora Workstation** with **KDE Plasma** added afterwards. Sleep was tested
-in Plasma; other desktops have not been checked.
+Use **Fedora Workstation**. The default GNOME desktop and KDE Plasma have both been used on the test
+machine, with working sleep. Other desktops have not been checked.
 
 Boot the Fedora USB stick by holding **Option**. Delete only the placeholder partition and install
 into that space. Leave the macOS partitions alone. Later, hold **Option** at start-up to choose
