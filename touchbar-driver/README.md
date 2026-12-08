@@ -8,7 +8,7 @@ at commit `ecfadc3`, itself a fork of
 
 ## Modifications (December 2026)
 
-Tested only on a MacBookPro14,3 with kernel 7.3.6.
+Tested only on a MacBookPro14,3 with kernels 7.3.6 and 7.3.8.
 
 - `apple-ibridge.c`: `struct acpi_driver` no longer exists, so the driver now binds as a
   `platform_driver` to the ACPI-created platform device for `APP7777`.

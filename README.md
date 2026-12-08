@@ -3,7 +3,7 @@
 A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 2017 MacBook Pro
 (`MacBookPro14,3`, T1 chip, Intel + AMD Radeon graphics).
 
-> **Tested on one machine only**: MacBookPro14,3, Fedora 45, kernel 7.3.6, December 2026.
+> **Tested on one machine only**: MacBookPro14,3, Fedora 45, kernels 7.3.6 and 7.3.8, December 2026.
 > The fixes were worked out step by step, and the script in its current form **has not been run
 > end to end on a fresh install**. Back up your data, read the script before running it, and use
 > it at your own risk. This is not affiliated with Apple or the Fedora Project.
@@ -119,11 +119,13 @@ treat it as untested.
 
 ## After every kernel update
 
-The audio driver is **not** rebuilt automatically. Boot the new kernel, then:
+The audio driver is **not** rebuilt automatically. Boot the new kernel, then, in the repo folder:
 
+    git pull
     sudo bash macbook-setup.sh --skip-touchbar --skip-wifi --skip-suspend --skip-usbc
 
-The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either driver.
+The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either driver. This was done
+successfully going from 7.3.6 to 7.3.8: sound, Touch Bar, Wi-Fi and sleep all worked afterwards.
 
 ## Check it worked
 

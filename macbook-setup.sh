@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # macbook-setup.sh — Fedora setup for a 2016/2017 MacBook Pro with Touch Bar
-# (tested on ONE machine: MacBookPro14,3, 15" 2017, Fedora 45, kernel 7.3.6)
+# (tested on ONE machine: MacBookPro14,3, 15" 2017, Fedora 45, kernels 7.3.6 and 7.3.8)
 #
 # Sets up: internal speakers (CS8409), Touch Bar (function/media keys),
 # Wi-Fi (BCM43602: 5 GHz calibration + stability), USB-C hot-plug fix, and sleep/wake fixes.
