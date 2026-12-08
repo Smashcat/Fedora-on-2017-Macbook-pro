@@ -1,0 +1,35 @@
+#!/bin/bash
+# systemd sleep hook for MacBookPro14,3.
+# Before sleep: detach the Thunderbolt controllers (they hang the Mac otherwise)
+# and forbid fully powering off the Wi-Fi card (it does not come back).
+# After wake: look for the Thunderbolt controllers again.
+state=/run/macbook-sleep-hook
+
+case "$1" in
+  pre)
+    : > "$state"
+    for wifi in /sys/bus/pci/drivers/brcmfmac/0000:*; do
+      [ -e "$wifi" ] || continue
+      path=$(readlink -f "$wifi")
+      echo 0 > "$path/d3cold_allowed"
+      echo 0 > "$(dirname "$path")/d3cold_allowed"
+    done
+    for nhi in /sys/bus/pci/drivers/thunderbolt/0000:*; do
+      [ -e "$nhi" ] || continue
+      upstream=$(dirname "$(dirname "$(readlink -f "$nhi")")")
+      dirname "$upstream" >> "$state"
+      logger -t macbook-sleep "removing ${upstream##*/}"
+      echo 1 > "$upstream/remove"
+    done
+    sleep 3
+    ;;
+  post)
+    [ -f "$state" ] || exit 0
+    while read -r root; do
+      logger -t macbook-sleep "rescanning below ${root##*/}"
+      echo 1 > "$root/rescan"
+    done < "$state"
+    rm -f "$state"
+    ;;
+esac
+exit 0
