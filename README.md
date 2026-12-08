@@ -15,13 +15,13 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Keyboard, trackpad | Work without changes |
 | Graphics | Works without changes (AMD GPU drives the screen, see below) |
 | Speakers | Work |
-| Headphone jack, microphone | Not tested |
+| Headphone jack, microphone | Work |
 | Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file |
 | Touch Bar | Esc, brightness, volume and media keys appear, including after a reboot |
 | USB-C hot-plugging | A USB drive can be unplugged and replugged repeatedly |
 | Suspend / resume | **Does not work**, so the script turns sleep off. See [Sleep](#sleep) |
 | Bluetooth | **Poor, not fixed**. See [bluetooth/](bluetooth/README.md) |
-| Webcam | Not tested |
+| Webcam | Works |
 | Touch ID, custom Touch Bar graphics, ambient light sensor | Not supported or not set up |
 
 Other models with the same chips (`13,2`, `13,3`, `14,2`) may work. They are untested, and the
