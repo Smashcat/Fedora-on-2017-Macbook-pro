@@ -63,6 +63,10 @@ including the Linux kernel source for the audio driver.
 
 ## Install
 
+> **First, stop the Mac going to sleep.** Until the script has run and you have rebooted, it may not
+> wake again. Turn off **Automatic Suspend** on both battery and mains (GNOME: Settings, Power),
+> keep the lid open and leave the charger plugged in. You can turn it back on afterwards.
+
 Update Fedora and reboot into the newest kernel:
 
     sudo dnf upgrade --refresh -y
