@@ -17,9 +17,9 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Speakers | Work |
 | Headphone jack, microphone | Not tested |
 | Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file |
-| Touch Bar | Esc, brightness, volume and media keys appear. Starting automatically after a reboot is not confirmed |
-| USB-C hot-plugging | Fix applied; not thoroughly tested |
-| Suspend / resume | Workaround installed, **not tested** |
+| Touch Bar | Esc, brightness, volume and media keys appear, including after a reboot |
+| USB-C hot-plugging | A USB drive can be unplugged and replugged repeatedly |
+| Suspend / resume | **Does not work**, so the script turns sleep off. See [Sleep](#sleep) |
 | Bluetooth | **Poor, not fixed**. See [bluetooth/](bluetooth/README.md) |
 | Webcam | Not tested |
 | Touch ID, custom Touch Bar graphics, ambient light sensor | Not supported or not set up |
@@ -72,7 +72,7 @@ sets the radio rules your Wi-Fi follows.
 Read the summary at the end, then `sudo reboot`. Details are in `/var/log/macbook-setup.log`.
 
 To leave parts out, add `--skip-audio`, `--skip-touchbar`, `--skip-wifi`, `--skip-suspend` or
-`--skip-usbc`.
+`--skip-usbc`. `--skip-suspend` leaves sleep switched on.
 
 ## What the script does
 
@@ -84,7 +84,7 @@ build tools, and stops if a newer kernel needs a reboot. Then:
 | Audio | Builds [davidjo/snd_hda_macbookpro](https://github.com/davidjo/snd_hda_macbookpro) at a pinned commit, patched for kernel 7.3 | The speakers need this CS8409 driver |
 | Touch Bar | Installs [touchbar-driver/](touchbar-driver/README.md) with DKMS, plus `touchbar-handover.service` | Fedora's kernel has no driver enabled for it |
 | Wi-Fi | Downloads a calibration file to `/lib/firmware/brcm/`, turns off power saving, sets the country, disables two driver features (`feature_disable=0x82000`) | 5 GHz and stability |
-| Suspend | `macbook-nvme-d3cold.service` | Stops the SSD entering a sleep state it may not wake from |
+| Sleep | Masks the systemd sleep targets, and asks logind to lock the screen on lid close | The Mac does not wake reliably |
 | USB-C | udev rule keeping the Thunderbolt USB controllers awake | They did not wake when something was plugged in. Uses a little more battery |
 
 ### Third-party downloads
@@ -116,7 +116,7 @@ The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either drive
 | Touch Bar | look at it, after a reboot | Esc and media keys |
 | Wi-Fi | `iw phy phy0 info \| grep Band` | `Band 1` and `Band 2` (the phy number may differ) |
 | USB-C | unplug a drive, plug it in again, `lsblk` | The drive comes back |
-| Suspend | save your work, `systemctl suspend`, wake | Screen, Wi-Fi, sound and Touch Bar all return |
+| Sleep | after a reboot, close the lid for a minute, then open it | Back at once, with no restart or delay |
 
 ## Troubleshooting
 
@@ -136,11 +136,32 @@ The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either drive
 On the test machine the built-in screen is connected to the AMD GPU, which is therefore always on.
 There is no automatic switching to the Intel GPU. Expect shorter battery life than under macOS.
 
+## Sleep
+
+Sleep did not work reliably on the test machine, so the script turns it off. With the lid closed
+the Mac **keeps running**: it uses battery and makes heat. Shut it down before putting it in a bag.
+
+Whether closing the lid locks the screen depends on the desktop. On the test machine (KDE Plasma)
+the screen turns off but **does not lock**: KDE handles the lid itself. If you want it locked, set
+that in your desktop's power settings, and turn off automatic suspend there too.
+
+What was tried:
+
+| Setup | Result |
+|---|---|
+| Deep sleep (S3), with the SSD's D3cold turned off | Took minutes to wake, or never woke. The Thunderbolt controllers stopped responding |
+| Deep sleep, plus removing the Thunderbolt controllers before sleep | Woke quickly once and took 49 s once (the T1 chip stopped responding). The controllers did not come back until a reboot |
+| `s2idle`, plus the same removal | Never woke |
+
+If you get sleep working on this model, please share how.
+
 ## Undo
 
-    sudo systemctl disable --now macbook-nvme-d3cold touchbar-handover
-    sudo rm /etc/systemd/system/{macbook-nvme-d3cold,touchbar-handover}.service
-    sudo rm /usr/local/sbin/{macbook-nvme-d3cold,touchbar-handover}.sh
+    sudo systemctl disable --now touchbar-handover
+    sudo systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+    sudo rm /etc/systemd/logind.conf.d/99-macbook-no-sleep.conf
+    sudo rm /etc/systemd/system/touchbar-handover.service
+    sudo rm /usr/local/sbin/touchbar-handover.sh
     sudo rm /etc/udev/rules.d/99-thunderbolt-usb-awake.rules
     sudo rm /etc/NetworkManager/conf.d/99-wifi-powersave-off.conf
     sudo rm /etc/modprobe.d/{brcmfmac,cfg80211-regdom}.conf

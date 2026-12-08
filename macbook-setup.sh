@@ -3,12 +3,13 @@
 # (tested on ONE machine: MacBookPro14,3, 15" 2017, Fedora 45, kernel 7.3.6)
 #
 # Sets up: internal speakers (CS8409), Touch Bar (function/media keys),
-# Wi-Fi (BCM43602: 5 GHz calibration + stability), NVMe suspend fix, and USB-C hot-plug fix.
+# Wi-Fi (BCM43602: 5 GHz calibration + stability), USB-C hot-plug fix, and turns sleep off.
 #
 # Usage:  sudo bash macbook-setup.sh --country XX      (read README.md first)
 #   --country XX   Two-letter Wi-Fi regulatory country (e.g. GB, US, DE). Required
 #                  for full 5 GHz channel/power use.
 #   --skip-audio | --skip-touchbar | --skip-wifi | --skip-suspend | --skip-usbc
+#   (--skip-suspend leaves sleep switched on)
 #
 # Safe to re-run. Re-run the audio part after each kernel update (it is not
 # DKMS-managed). Runs a full system upgrade and downloads third-party code as root.
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do
     --skip-wifi) DO_WIFI=0; shift ;;
     --skip-suspend) DO_SUSPEND=0; shift ;;
     --skip-usbc) DO_USBC=0; shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1"; exit 1 ;;
   esac
 done
@@ -303,33 +304,18 @@ setup_wifi() {
   run systemctl restart NetworkManager
 }
 
-# ---------------------------------------------------------------- suspend
+# ---------------------------------------------------------------- sleep
 setup_suspend() {
-  say "Suspend: stop the NVMe SSD entering D3cold (it often never wakes up)"
-  cat >/usr/local/sbin/macbook-nvme-d3cold.sh <<'EOF'
-#!/bin/sh
-for dev in /sys/bus/pci/devices/*; do
-  if [ "$(cat "$dev/class" 2>/dev/null)" = "0x010802" ] && [ -w "$dev/d3cold_allowed" ]; then
-    echo 0 > "$dev/d3cold_allowed"
-  fi
-done
-exit 0
-EOF
-  chmod +x /usr/local/sbin/macbook-nvme-d3cold.sh
-  cat >/etc/systemd/system/macbook-nvme-d3cold.service <<'EOF'
-[Unit]
-Description=Disable NVMe D3cold on MacBook Pro (suspend fix)
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/macbook-nvme-d3cold.sh
-[Install]
-WantedBy=multi-user.target
-EOF
-  run systemctl daemon-reload
-  if run systemctl enable --now macbook-nvme-d3cold.service; then
-    ok "Suspend: NVMe D3cold fix enabled — test with 'systemctl suspend' after saving your work"
+  say "Sleep: turning it off (this Mac does not wake reliably)"
+  # Asks logind to lock on lid close. Desktops that handle the lid themselves (KDE Plasma
+  # does) ignore this and follow their own power settings.
+  mkdir -p /etc/systemd/logind.conf.d
+  printf '[Login]\nHandleLidSwitch=lock\nHandleLidSwitchExternalPower=lock\n' \
+    >/etc/systemd/logind.conf.d/99-macbook-no-sleep.conf
+  if run systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target; then
+    ok "Sleep: turned off. The Mac keeps running with the lid closed — shut down before putting it in a bag. Check your desktop's lid setting if you want it to lock"
   else
-    fail "Suspend: could not enable service — see $LOG"
+    fail "Sleep: could not turn sleep off — see $LOG"
   fi
 }
 
