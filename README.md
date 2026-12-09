@@ -91,8 +91,9 @@ To leave parts out, add `--skip-audio`, `--skip-touchbar`, `--skip-wifi`, `--ski
 
 Each side has a tweeter and a woofer, and Linux sends the full sound to both, so it comes out flat.
 This adds a 2 kHz crossover (4th order Linkwitz-Riley) in PipeWire: treble goes to the tweeters and
-bass to the woofers. It sounded better on the test machine, but it does not reproduce the tone
-shaping that macOS applies. The idea came from a comment on Reddit.
+bass to the woofers. It also adds bass, mid and treble controls, set by default to a fuller sound
+chosen by ear on the test machine. It sounded better there, but it does not reproduce the tone
+shaping that macOS applies. The idea for the crossover came from a comment on Reddit.
 
 Once sound works, run this in the repo folder **as your normal user, without sudo**:
 
@@ -108,13 +109,37 @@ It starts straight away and at each login, for your user only. It installs:
 Sound settings then call the speakers **Analog Surround 4.0**; leave that selected. In the speaker
 test, "rear" plays on the same side as "front", which is expected.
 
+### Set the sound to your own taste
+
+Play some music, unplug any headphones and run:
+
+    python3 speakers/macbook-speakers.py tune
+
+| Type, then press Enter | Effect |
+|---|---|
+| `0` | Crossover only, no tone shaping |
+| `1`, `2`, `3` | Presets: Warmer, Clearer, Fuller (the default) |
+| `b+` `b-` | More or less bass |
+| `m+` `m-` | More or less mid |
+| `t+` `t-` | More or less treble |
+| `s` | Save and finish |
+| `q` | Finish without saving |
+
+Changes are heard immediately. Each control goes up to 6 dB either way. Everything is lowered to make
+room for any boost, so boosts do not cause clipping, but the overall volume is a little lower. Your
+choice is saved in `~/.config/macbook-speakers/tone.json` and kept if you run `install` again.
+
+The "rear" channels are really the woofers, so moving **Fade** in sound settings changes the tone.
+Keep it in the middle. `tune` offers to even the levels out if they differ.
+
 To see what is active, or to go back to the original sound:
 
     python3 speakers/macbook-speakers.py status
     python3 speakers/macbook-speakers.py remove
 
 Tested on the test machine with GNOME: speakers, plugging and unplugging headphones, sleep, reboot
-and the speaker test. It was added after the clean-install test.
+and the speaker test (headphones and sleep before the tone controls were added). It was added after
+the clean-install test.
 
 ## What the script does
 
