@@ -15,7 +15,7 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 |---|---|
 | Keyboard, trackpad | Work without changes |
 | Graphics | Works without changes (AMD GPU drives the screen, see below) |
-| Speakers | Work |
+| Speakers | Work. An optional [crossover](#speaker-crossover-optional) improves the sound |
 | Headphone jack, microphone | Work |
 | Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file |
 | Touch Bar | Esc, brightness, volume and media keys appear, including after a reboot |
@@ -86,6 +86,35 @@ Read the summary at the end, then `sudo reboot`. Details are in `/var/log/macboo
 
 To leave parts out, add `--skip-audio`, `--skip-touchbar`, `--skip-wifi`, `--skip-suspend` or
 `--skip-usbc`. `--skip-suspend` leaves sleep settings alone, but without the fixes the Mac does not wake reliably.
+
+## Speaker crossover (optional)
+
+Each side has a tweeter and a woofer, and Linux sends the full sound to both, so it comes out flat.
+This adds a 2 kHz crossover (4th order Linkwitz-Riley) in PipeWire: treble goes to the tweeters and
+bass to the woofers. It sounded better on the test machine, but it does not reproduce the tone
+shaping that macOS applies. The idea came from a comment on Reddit.
+
+Once sound works, run this in the repo folder **as your normal user, without sudo**:
+
+    python3 speakers/macbook-speakers.py install
+
+It starts straight away and at each login, for your user only. It installs:
+
+- a PipeWire filter, attached to the built-in speakers only (AirPlay, HDMI and other outputs are
+  not touched)
+- `macbook-speakers.service`, which returns to plain stereo while headphones are plugged in, because
+  they share the output with the speakers
+
+Sound settings then call the speakers **Analog Surround 4.0**; leave that selected. In the speaker
+test, "rear" plays on the same side as "front", which is expected.
+
+To see what is active, or to go back to the original sound:
+
+    python3 speakers/macbook-speakers.py status
+    python3 speakers/macbook-speakers.py remove
+
+Tested on the test machine with GNOME: speakers, plugging and unplugging headphones, sleep, reboot
+and the speaker test. It was added after the clean-install test.
 
 ## What the script does
 
@@ -196,6 +225,9 @@ If it does not wake, hold the power button. To turn sleep off:
 
 ## Undo
 
+If you installed the speaker crossover, first run, without sudo:
+`python3 speakers/macbook-speakers.py remove`. Then:
+
     sudo systemctl disable --now touchbar-handover macbook-nvme-d3cold
     sudo systemctl unmask hibernate.target hybrid-sleep.target suspend-then-hibernate.target
     sudo rm /usr/lib/systemd/system-sleep/macbook-sleep-hook
@@ -233,7 +265,7 @@ Do not commit Apple or Broadcom firmware.
 
 ## Licence
 
-The setup script, `bluetooth/hex2hcd.py` and the documentation are under the [MIT licence](LICENSE).
+The setup script, `bluetooth/hex2hcd.py`, `speakers/macbook-speakers.py` and the documentation are under the [MIT licence](LICENSE).
 
 Exceptions:
 
