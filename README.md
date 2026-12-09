@@ -17,7 +17,7 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Graphics | Works without changes (AMD GPU drives the screen, see below) |
 | Speakers | Work. An optional [crossover](#speaker-crossover-optional) improves the sound |
 | Headphone jack, microphone | Work |
-| Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file |
+| Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file. An optional [patch](#80-mhz-wi-fi-optional) unlocks 80 MHz channels |
 | Touch Bar | Esc, brightness, volume and media keys appear, including after a reboot |
 | USB-C hot-plugging | A USB drive can be unplugged and replugged repeatedly |
 | Suspend / resume | Works with the fixes, in short tests. Hibernate not tested. See [Sleep](#sleep) |
@@ -141,6 +141,42 @@ Tested on the test machine with GNOME: speakers, plugging and unplugging headpho
 and the speaker test (headphones and sleep before the tone controls were added). It was added after
 the clean-install test.
 
+## 80 MHz Wi-Fi (optional)
+
+With Fedora's driver the card stayed at 40 MHz channel width even when the router offered 80 MHz
+(the same limit has been reported on 2015-2017 iMacs outside the USA). Linux sends the card a
+country setting, and the card's table for it (`GB`, here) has no 80 MHz channels. Other settings in
+the calibration file are ignored while Linux keeps sending its own.
+
+[wifi/macbook-wifi-80mhz.sh](wifi/macbook-wifi-80mhz.sh) builds a copy of the kernel's own `brcmfmac`
+driver with one change: it no longer sends the card a country (Linux still applies its own limits for
+your country), so the card uses the country and revision in its calibration file. It also sets that
+file to `GB`, revision 3. It checks the built driver against Fedora's before installing it.
+
+    sudo bash wifi/macbook-wifi-80mhz.sh install
+    sudo reboot
+    bash wifi/macbook-wifi-80mhz.sh status
+
+On the test machine the link went from 40 MHz to 80 MHz and downloads to it rose from about 196 to
+about 300 Mbit/s over Wi-Fi. Uploads did not change. It was checked after a reboot and after sleep
+and wake. A connection to a 2.4 GHz network also worked, but the band was not confirmed from the
+connection itself, so check yours if you rely on 2.4 GHz.
+
+- **Tested for `GB` revision 3 only, on one machine.** Other countries need a revision found by
+  trial: `install --country DE --regrev N`, then `status` should show channels with 80 MHz. Use only
+  your own country. Other settings can allow channels or power levels that are not legal where you are.
+- **Run `install` again after every kernel update.** Until then the new kernel uses Fedora's driver
+  (Wi-Fi works, at 40 MHz). This fallback is by design but has not been tried with a real update.
+- **It runs a modified copy of a kernel driver.** If Wi-Fi misbehaves, remove it:
+
+      sudo bash wifi/macbook-wifi-80mhz.sh remove
+      sudo reboot
+
+  That deletes the patched driver and restores the original calibration file.
+- The idea came from [taprobane99/iMac5KLinux](https://github.com/taprobane99/iMac5KLinux) and
+  [Bogdan7c/macbook-bcm43602-wifi-fix](https://github.com/Bogdan7c/macbook-bcm43602-wifi-fix). The
+  patch here was written separately and is only a few lines.
+
 ## What the script does
 
 It runs as root. First it upgrades the whole system, rebuilds any missing initramfs, installs
@@ -190,6 +226,9 @@ The audio driver is **not** rebuilt automatically. Boot the new kernel, then, in
 
     git pull
     sudo bash macbook-setup.sh --skip-touchbar --skip-wifi --skip-suspend --skip-usbc
+
+If you installed the [80 MHz Wi-Fi patch](#80-mhz-wi-fi-optional), run
+`sudo bash wifi/macbook-wifi-80mhz.sh install` again too.
 
 The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either driver. This was done
 successfully going from 7.3.6 to 7.3.8: sound, Touch Bar, Wi-Fi and sleep all worked afterwards.
@@ -251,7 +290,8 @@ If it does not wake, hold the power button. To turn sleep off:
 ## Undo
 
 If you installed the speaker crossover, first run, without sudo:
-`python3 speakers/macbook-speakers.py remove`. Then:
+`python3 speakers/macbook-speakers.py remove`. If you installed the 80 MHz Wi-Fi patch, run
+`sudo bash wifi/macbook-wifi-80mhz.sh remove`. Then:
 
     sudo systemctl disable --now touchbar-handover macbook-nvme-d3cold
     sudo systemctl unmask hibernate.target hybrid-sleep.target suspend-then-hibernate.target
@@ -290,7 +330,8 @@ Do not commit Apple or Broadcom firmware.
 
 ## Licence
 
-The setup script, `bluetooth/hex2hcd.py`, `speakers/macbook-speakers.py` and the documentation are under the [MIT licence](LICENSE).
+The setup script, `bluetooth/hex2hcd.py`, `speakers/macbook-speakers.py`, `wifi/macbook-wifi-80mhz.sh`
+and the documentation are under the [MIT licence](LICENSE).
 
 Exceptions:
 
@@ -298,5 +339,8 @@ Exceptions:
 - `sleep/audio-wake-patch.py` is **GPL-2.0**, like the driver it modifies.
 - The kernel 7.3 audio patch embedded in `macbook-setup.sh` quotes and adapts GPL-2.0 code from the
   audio driver and the Linux kernel, and those parts remain under GPL-2.0.
+
+- The few lines that `wifi/macbook-wifi-80mhz.sh` adds to the kernel's `brcmfmac` driver become part
+  of that driver, and the kernel's own licence terms apply to the copy it builds.
 
 Third-party downloads keep their own terms.
