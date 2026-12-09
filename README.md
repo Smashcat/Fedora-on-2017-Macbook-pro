@@ -93,7 +93,8 @@ Each side has a tweeter and a woofer, and Linux sends the full sound to both, so
 This adds a 2 kHz crossover (4th order Linkwitz-Riley) in PipeWire: treble goes to the tweeters and
 bass to the woofers. It also adds bass, mid and treble controls, set by default to a fuller sound
 chosen by ear on the test machine. It sounded better there, but it does not reproduce the tone
-shaping that macOS applies. The idea for the crossover came from a comment on Reddit.
+shaping that macOS applies. The idea for the crossover came from
+[a comment on r/linux_on_mac](https://www.reddit.com/r/linux_on_mac/s/nz6shyR4W4).
 
 Once sound works, run this in the repo folder **as your normal user, without sudo**:
 
@@ -317,6 +318,8 @@ Skip any line for a step you did not run. The system upgrade and installed packa
 - [F13-Kr1pt0n](https://github.com/F13-Kr1pt0n/macbook-pro-touchbar-driver): the fork this port starts from
 - MikeRatcliffe and the kernel bug 193121 contributors: Wi-Fi calibration file
 - [mihneadevries/mbp14-3-linux-sleep-fix](https://github.com/mihneadevries/mbp14-3-linux-sleep-fix): the idea of removing the Thunderbolt controllers around sleep
+- [A commenter on r/linux_on_mac](https://www.reddit.com/r/linux_on_mac/s/nz6shyR4W4): the speaker crossover, and the pointer to the 80 MHz Wi-Fi work
+- [taprobane99/iMac5KLinux](https://github.com/taprobane99/iMac5KLinux) and [Bogdan7c/macbook-bcm43602-wifi-fix](https://github.com/Bogdan7c/macbook-bcm43602-wifi-fix): the idea behind the 80 MHz Wi-Fi patch
 
 Put together with help from Claude (Anthropic).
 
