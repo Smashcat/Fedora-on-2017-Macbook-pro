@@ -23,7 +23,8 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Suspend / resume | Works with the fixes, in short tests. Hibernate not tested. See [Sleep](#sleep) |
 | Bluetooth | **Poor, not fixed**. See [bluetooth/](bluetooth/README.md) |
 | Webcam | Works |
-| Touch ID, custom Touch Bar graphics, ambient light sensor | Not supported or not set up |
+| Touch ID, ambient light sensor | Not supported or not set up |
+| Custom Touch Bar graphics | Optional and experimental, see [touchbar-t1bridge/](touchbar-t1bridge/README.md) |
 
 Other models with the same chips (`13,2`, `13,3`, `14,2`) may work. They are untested, and the
 13" models differ in graphics and possibly other parts.

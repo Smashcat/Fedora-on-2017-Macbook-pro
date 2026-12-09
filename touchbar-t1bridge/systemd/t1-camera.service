@@ -1,0 +1,15 @@
+[Unit]
+Description=T1 camera on demand (virtual camera /dev/video10, real camera only while an app uses it)
+ConditionPathExists=/dev/video10
+ConditionPathExists=/dev/video0
+Before=wireplumber.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 %h/t1mux/t1camera-ondemand.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

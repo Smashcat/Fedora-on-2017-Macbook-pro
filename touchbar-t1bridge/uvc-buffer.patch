@@ -1,0 +1,49 @@
+--- a/kernel/uvcvideo-t1/uvcvideo.h
++++ b/kernel/uvcvideo-t1/uvcvideo.h
+@@ -93,6 +93,10 @@
+ struct gpio_desc;
+ struct sg_table;
+ struct uvc_control;
++/* t1 local patch: the T1 camera reports a maximum H.264 frame size (0.3 byte per pixel) that busy keyframes exceed,
++ * which truncated them ("Frame complete (overflow)"). Compressed formats get at least this much buffer space. */
++#define UVC_T1_MIN_COMPRESSED_BUFFER (1024 * 1024)
++
+ struct uvc_device;
+ struct uvc_video_chain;
+ 
+--- a/kernel/uvcvideo-t1/uvc_queue.c
++++ b/kernel/uvcvideo-t1/uvc_queue.c
+@@ -88,6 +88,9 @@
+ 
+ 	default:
+ 		size = stream->ctrl.dwMaxVideoFrameSize;
++		if (stream->cur_format &&
++		    (stream->cur_format->flags & UVC_FMT_FLAG_COMPRESSED))
++			size = max_t(unsigned int, size, UVC_T1_MIN_COMPRESSED_BUFFER);
+ 		break;
+ 	}
+ 
+--- a/kernel/uvcvideo-t1/uvc_v4l2.c
++++ b/kernel/uvcvideo-t1/uvc_v4l2.c
+@@ -375,7 +375,9 @@
+ 	fmt->fmt.pix.height = frame->wHeight;
+ 	fmt->fmt.pix.field = V4L2_FIELD_NONE;
+ 	fmt->fmt.pix.bytesperline = uvc_v4l2_get_bytesperline(format, frame);
+-	fmt->fmt.pix.sizeimage = probe->dwMaxVideoFrameSize;
++	fmt->fmt.pix.sizeimage = (format->flags & UVC_FMT_FLAG_COMPRESSED) ?
++		max_t(u32, probe->dwMaxVideoFrameSize, UVC_T1_MIN_COMPRESSED_BUFFER) :
++		probe->dwMaxVideoFrameSize;
+ 	fmt->fmt.pix.pixelformat = format->fcc;
+ 	fmt->fmt.pix.colorspace = format->colorspace;
+ 	fmt->fmt.pix.xfer_func = format->xfer_func;
+@@ -411,7 +413,9 @@
+ 	fmt->fmt.pix.height = frame->wHeight;
+ 	fmt->fmt.pix.field = V4L2_FIELD_NONE;
+ 	fmt->fmt.pix.bytesperline = uvc_v4l2_get_bytesperline(format, frame);
+-	fmt->fmt.pix.sizeimage = stream->ctrl.dwMaxVideoFrameSize;
++	fmt->fmt.pix.sizeimage = (format->flags & UVC_FMT_FLAG_COMPRESSED) ?
++		max_t(u32, stream->ctrl.dwMaxVideoFrameSize, UVC_T1_MIN_COMPRESSED_BUFFER) :
++		stream->ctrl.dwMaxVideoFrameSize;
+ 	fmt->fmt.pix.colorspace = format->colorspace;
+ 	fmt->fmt.pix.xfer_func = format->xfer_func;
+ 	fmt->fmt.pix.ycbcr_enc = format->ycbcr_enc;
