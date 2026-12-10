@@ -35,10 +35,11 @@ for _p in (HERE, os.path.join(HERE, "..", "t1mux")):        # works from the rep
     if _p not in sys.path:
         sys.path.insert(0, _p)
 from t1mux import MAX_WIDGETS, normalize_layout            # noqa: E402
+import touchdeck_sources as sources                         # noqa: E402
 
 MAX_DEPTH = 3
 DESKTOP = {"", "plasmashell", "org.kde.plasmashell"}      # what has focus when you click the desktop or a panel
-EXTRA_KEYS = ("run", "folder", "icon_style")
+EXTRA_KEYS = ("run", "folder", "icon_style", "source")
 UP = "up"
 
 
@@ -80,6 +81,13 @@ def check_widgets(widgets, depth=0):
             if kind not in ("button", "slider"):
                 raise ValueError("widget %d: only buttons and sliders can have run" % n)
             parse_command(w["run"])
+        if "source" in w:
+            if kind not in ("bar", "slider", "label"):
+                raise ValueError("widget %d: only bars, sliders and labels can have a source" % n)
+            try:
+                sources.check_source(w["source"])
+            except ValueError as e:
+                raise ValueError("widget %d: %s" % (n, e))
         if "folder" in w:
             if kind != "button":
                 raise ValueError("widget %d: only buttons can open a folder" % n)
@@ -143,11 +151,21 @@ def find(layouts, window_class, window_name="", caption=""):
     return hits[0] if hits else None
 
 
-def build(widgets, trail=(), resolve_icon=None):
+def is_live(widgets, trail=()):
+    """True if the row being shown has a widget fed by a source, so it needs redrawing as the numbers change."""
+    row = widgets
+    for folder in trail:
+        row = folder
+    return any("source" in w for w in row)
+
+
+def build(widgets, trail=(), resolve_icon=None, read=None):
     """t1mux widgets and {id: action} for the current row. trail is the list of folders opened, outermost first.
     resolve_icon(spec, style) turns a widget's "icon" (a theme name or an image path) into a PNG path for t1mux;
     without it, or when it returns None, the widget is drawn without an icon.
-    Actions: ("run", argv), ("slider", argv), ("folder", widgets), ("up",)."""
+    read(source) gives a touchdeck_sources.Reading (or None) for a widget with a "source"; its percentage becomes the bar or
+    slider value and {value} and {raw} in the text are filled in.
+    Actions: ("run", argv), ("slider", argv), ("source", source) for a slider that sets a built-in, ("folder", widgets), ("up",)."""
     row = widgets
     for folder in trail:
         row = folder
@@ -162,6 +180,14 @@ def build(widgets, trail=(), resolve_icon=None):
             png = resolve_icon(w["icon"], w.get("icon_style", "auto")) if resolve_icon else None
             if png:
                 item["icon"] = png
+        if "source" in w:
+            reading = read(w["source"]) if read else None
+            if reading is not None and item["type"] != "label":
+                item["value"] = reading.pct
+            if item.get("text"):
+                item["text"] = sources.apply_text(item["text"], reading)
+        elif "{" in item.get("text", ""):
+            item["text"] = sources.apply_text(item["text"], None)
         if item["type"] == "key" and not item.get("text"):
             item["text"] = item["key"].upper()          # an Esc key with no text still says ESC
         if item["type"] in ("button", "slider"):
@@ -171,6 +197,8 @@ def build(widgets, trail=(), resolve_icon=None):
                 actions[ident] = ("folder", w["folder"])
             elif "run" in w:
                 actions[ident] = ("slider" if item["type"] == "slider" else "run", parse_command(w["run"]))
+            elif item["type"] == "slider" and "source" in w and sources.can_write(w["source"]):
+                actions[ident] = ("source", w["source"])
         out.append(item)
     normalize_layout(out)                 # raises ValueError if a row is too long or a value is out of range
     return out, actions

@@ -27,6 +27,8 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk   # noqa: E402
 
 import touchdeck_core as core                      # noqa: E402
 import touchdeck_icons                             # noqa: E402
+import touchdeck_sources as tsrc                   # noqa: E402
+from t1mux_client import TouchbarClient            # noqa: E402
 from t1mux import COLORS, draw, normalize_layout, place   # noqa: E402
 from t1proto import KEYCODES, Canvas               # noqa: E402
 
@@ -36,11 +38,32 @@ KINDS = ["Button", "Folder button", "Slider", "Label", "Key", "Bar"]
 NEW = {
     "Button": {"type": "button", "text": "NEW", "run": ["true"]},
     "Folder button": {"type": "button", "text": "FOLDER", "folder": [{"type": "label", "text": "EMPTY"}]},
-    "Slider": {"type": "slider", "text": "LEVEL", "value": 50, "run": ["true"]},
+    "Slider": {"type": "slider", "text": "VOL", "value": 50, "source": "volume"},
     "Label": {"type": "label", "text": "LABEL"},
     "Key": {"type": "key", "key": "esc"},
-    "Bar": {"type": "bar", "text": "BAR", "value": 50},
+    "Bar": {"type": "bar", "text": "CPU {value}%", "value": 0, "source": "cpu"},
 }
+# What a bar, slider or label can show. Index 0 is a fixed value; the last three take a text box.
+SRC_BUILTIN = list(tsrc.BUILTINS)
+SRC_ITEMS = (["Fixed value (set by hand)"] + [tsrc.BUILTINS[n][0] for n in SRC_BUILTIN] +
+             ["Output of a command", "Number in a file", "Pushed by a program"])
+SRC_KINDS = ("command", "file", "push")
+SRC_HINTS = {
+    "command": "A command that prints one number, run about once a second. Example: cat /run/user/1000/kps",
+    "file": "A file holding one number, read about once a second.",
+    "push": "Any program can set it with:  touchdeck-set NAME 42",
+}
+
+
+def source_index(src):
+    """Position in SRC_ITEMS for a widget's source."""
+    if not src:
+        return 0
+    if isinstance(src, str):
+        return 1 + SRC_BUILTIN.index(src)
+    if "name" in src:
+        return 1 + SRC_BUILTIN.index(src["name"])
+    return 1 + len(SRC_BUILTIN) + SRC_KINDS.index(next(k for k in SRC_KINDS if k in src))
 
 
 def slug(text):
@@ -72,6 +95,10 @@ class Editor(Gtk.ApplicationWindow):
         self.loading = False
         self.save_timer = None
         self.dirty = False                # edits not yet written to disk
+        self.sources = tsrc.Sources(sync=True)
+        self.client, self.held, self.watch = None, False, None     # our hold on the real Touch Bar
+        self.connect("close-request", lambda *_: self.release_bar() or False)
+        GLib.timeout_add_seconds(1, self.tick)
         self.build_ui()
         self.load_all()
 
@@ -178,6 +205,14 @@ class Editor(Gtk.ApplicationWindow):
         self.value_spin = Gtk.SpinButton.new_with_range(0, 100, 5)
         self.value_spin.connect("value-changed", lambda *_: self.on_prop("value"))
         self.hint = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"])
+        self.src_dd = dropdown(SRC_ITEMS, lambda: self.on_prop("source"))
+        self.src_arg = Gtk.Entry(hexpand=True)
+        self.src_arg.connect("changed", lambda *_: self.on_prop("source"))
+        self.src_min = Gtk.Entry(hexpand=True, placeholder_text="default")
+        self.src_min.connect("changed", lambda *_: self.on_prop("source"))
+        self.src_max = Gtk.Entry(hexpand=True, placeholder_text="default")
+        self.src_max.connect("changed", lambda *_: self.on_prop("source"))
+        self.src_hint = Gtk.Label(xalign=0, wrap=True, max_width_chars=48, css_classes=["dim-label"])
         icon_box = Gtk.Box(spacing=6)
         icon_box.append(self.icon_entry)
         icon_box.append(self.icon_pick)
@@ -187,7 +222,9 @@ class Editor(Gtk.ApplicationWindow):
                 ("icon_style", "Icon colour", self.style_dd), ("w", "Width (0 = automatic)", self.width_spin),
                 ("action", "When tapped", self.action_dd), ("run", "Command", self.run_entry),
                 ("open", "", self.open_button), ("key", "Key", self.key_dd), ("value", "Value", self.value_spin),
-                ("hint", "", self.hint))):
+                ("source", "Shows", self.src_dd), ("src_arg", "", self.src_arg),
+                ("src_min", "Empty at (raw)", self.src_min), ("src_max", "Full at (raw)", self.src_max),
+                ("src_hint", "", self.src_hint), ("hint", "", self.hint))):
             lab = Gtk.Label(label=label, xalign=0)
             p.attach(lab, 0, r, 1, 1)
             p.attach(widget, 1, r, 1, 1)
@@ -452,9 +489,22 @@ class Editor(Gtk.ApplicationWindow):
                 visible |= {"action"} | ({"open"} if "folder" in w else {"run"})
             if kind == "slider":
                 visible |= {"run", "value", "hint"}
-                self.hint.set_text("{value} in the command becomes the slider position, 0 to 100.")
+                self.hint.set_text("Command (optional when Shows is volume, brightness, mic, keyboard backlight or track position, "
+                                   "which the slider sets itself): {value} becomes the slider position, 0 to 100.")
             if kind == "bar":
                 visible |= {"value"}
+            if kind in ("bar", "slider", "label"):
+                sel = source_index(w.get("source"))
+                visible |= {"source", "src_hint"}
+                if sel > len(SRC_BUILTIN):
+                    visible |= {"src_arg"}
+                if sel:
+                    visible |= {"src_min", "src_max"}
+                if sel:
+                    visible.discard("value")                  # the source decides it
+                    self.src_hint.set_text(self.source_hint(w["source"], sel) + "  Use {value} (0-100) or {raw} in the text.")
+                else:
+                    self.src_hint.set_text("")
             self.text_entry.set_text(w.get("text", ""))
             self.color_dd.set_selected(COLOR_NAMES.index(w["color"]) if w.get("color") in COLORS else 0)
             self.icon_entry.set_text(w.get("icon", ""))
@@ -464,6 +514,12 @@ class Editor(Gtk.ApplicationWindow):
             self.run_entry.set_text(command_text(w.get("run")))
             self.key_dd.set_selected(list(KEYCODES).index(w.get("key", "esc")))
             self.value_spin.set_value(w.get("value", 0))
+            src = w.get("source")
+            sd = src if isinstance(src, dict) else {}
+            self.src_dd.set_selected(source_index(src))
+            self.src_arg.set_text(next((sd[k] for k in SRC_KINDS if k in sd), ""))
+            self.src_min.set_text("" if "min" not in sd else str(sd["min"]))
+            self.src_max.set_text("" if "max" not in sd else str(sd["max"]))
         for key, (lab, widget) in self.rows.items():
             lab.set_visible(key in visible)
             widget.set_visible(key in visible)
@@ -517,9 +573,43 @@ class Editor(Gtk.ApplicationWindow):
             w["key"] = list(KEYCODES)[self.key_dd.get_selected()]
         elif key == "value":
             w["value"] = int(self.value_spin.get_value())
+        elif key == "source":
+            before = source_index(w.get("source"))
+            self.set_source(w)
+            if source_index(w.get("source")) != before:     # the choice changed, so other boxes appear or go
+                self.changed(select=self.index)
+                return
         self.refresh_row_label()
         self.refresh_preview()
         self.schedule_save()
+
+    def source_hint(self, src, sel):
+        if sel <= len(SRC_BUILTIN):
+            name = SRC_BUILTIN[sel - 1]
+            extra = "  A slider here sets it directly." if name in tsrc.SETTABLE else ""
+            return "Live from this computer." + extra
+        return SRC_HINTS[SRC_KINDS[sel - 1 - len(SRC_BUILTIN)]] + "  Empty/Full set which raw numbers fill the bar (default 0 to 100). The preview shows the middle value."
+
+    def set_source(self, w):
+        """Turn the Shows / text / range boxes into the widget's "source"."""
+        sel = self.src_dd.get_selected()
+        if sel == 0:
+            w.pop("source", None)
+            return
+        if sel <= len(SRC_BUILTIN):
+            src = {"name": SRC_BUILTIN[sel - 1]}
+        else:
+            src = {SRC_KINDS[sel - 1 - len(SRC_BUILTIN)]: self.src_arg.get_text().strip()}
+        for key, entry in (("min", self.src_min), ("max", self.src_max)):
+            try:
+                src[key] = float(entry.get_text()) if entry.get_text().strip() else None
+            except ValueError:
+                src[key] = None
+            if src[key] is None:
+                del src[key]
+            elif src[key] == int(src[key]):
+                src[key] = int(src[key])
+        w["source"] = src["name"] if list(src) == ["name"] else src
 
     def refresh_row_label(self):
         row = self.widget_list.get_selected_row()
@@ -537,13 +627,16 @@ class Editor(Gtk.ApplicationWindow):
     def refresh_preview(self):
         if not self.obj:
             self.preview.set_paintable(None)
+            self.release_bar()
             return
         try:
-            widgets, _ = core.build(self.obj["widgets"], [w["folder"] for w in self.trail], touchdeck_icons.resolve)
+            widgets, _ = core.build(self.obj["widgets"], [w["folder"] for w in self.trail], touchdeck_icons.resolve,
+                                    lambda s: self.sources.read(s, preview=True))
             layout = normalize_layout(widgets)
         except (ValueError, KeyError, TypeError) as e:
             self.set_status("Cannot draw this yet: %s" % e, error=True)
             return
+        self.show_on_bar(widgets)
         canvas = Canvas(2170, 60)
         draw(canvas, layout, set())
         right = max([x + w for _i, (x, _y, w, _h) in place(layout, 60)] + [600]) + 24
@@ -557,6 +650,63 @@ class Editor(Gtk.ApplicationWindow):
             rgb[dst + 2:dst + right * 3:3] = src[0::4]
         pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(rgb)), GdkPixbuf.Colorspace.RGB, False, 8, right, 60, right * 3)
         self.preview.set_paintable(Gdk.Texture.new_for_pixbuf(pb))
+
+    # ---------------------------------------------------------------- the real Touch Bar
+    def tick(self):
+        """Once a second: keep the live numbers moving in the preview and on the Touch Bar."""
+        if self.obj and core.is_live(self.obj["widgets"], [w["folder"] for w in self.trail]):
+            self.refresh_preview()
+        return True
+
+    def show_on_bar(self, widgets):
+        """Show the layout being edited on the Touch Bar itself, if t1mux is running. Taps on it do nothing here."""
+        try:
+            if self.client is None:
+                self.client = TouchbarClient()
+                self.held = False
+                self.watch = GLib.io_add_watch(self.client.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.on_bar_event)
+            if self.held:
+                self.client.update(widgets)
+            else:
+                self.client.acquire("TouchDeck editor", widgets)
+                self.held = True
+        except OSError:
+            self.drop_bar()
+
+    def on_bar_event(self, _fd, _cond):
+        while self.client:
+            try:
+                ev = self.client.next_event(timeout=0)
+            except (EOFError, OSError):
+                self.watch = None                  # returning False removes the watch
+                self.drop_bar()
+                return False
+            if ev is None:
+                return True
+            if ev.get("event") == "dismissed":     # BACK was tapped on the Touch Bar
+                self.held = False
+            elif ev.get("event") == "resumed":
+                self.refresh_preview()
+        return False
+
+    def release_bar(self):
+        if self.client and self.held:
+            try:
+                self.client.release()
+            except OSError:
+                pass
+        self.held = False
+
+    def drop_bar(self):
+        if self.watch is not None:
+            GLib.source_remove(self.watch)
+            self.watch = None
+        if self.client:
+            try:
+                self.client.close()
+            except OSError:
+                pass
+        self.client, self.held = None, False
 
     # ---------------------------------------------------------------- window picker and icon chooser
     def pick_window(self, callback):
@@ -646,6 +796,8 @@ class App(Gtk.Application):
         win = Editor(self, self.directory)
         win.present()
         if self.screenshot:
+            if os.environ.get("TOUCHDECK_SHOT_WIDGET"):
+                win.widget_list.select_row(win.widget_list.get_row_at_index(int(os.environ["TOUCHDECK_SHOT_WIDGET"])))
             GLib.timeout_add(1200, self.take, win)
 
     def take(self, win):

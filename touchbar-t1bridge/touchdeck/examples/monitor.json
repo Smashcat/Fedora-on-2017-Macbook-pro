@@ -1,0 +1,13 @@
+{
+  "name": "System monitor",
+  "match": ["org.kde.plasma-systemmonitor", "org.kde.ksysguard"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "bar", "text": "CPU {value}%", "source": "cpu", "w": 220},
+    {"type": "bar", "text": "MEM {value}%", "source": "memory", "w": 220},
+    {"type": "bar", "text": "DOWN {raw}", "source": "net_down", "w": 330},
+    {"type": "bar", "text": "UP {raw}", "source": "net_up", "w": 330},
+    {"type": "slider", "text": "VOL", "source": "volume", "w": 300},
+    {"type": "slider", "text": "LIGHT", "source": "brightness", "w": 300}
+  ]
+}

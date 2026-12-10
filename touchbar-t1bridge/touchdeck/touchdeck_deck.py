@@ -6,17 +6,24 @@ Nothing here knows about D-Bus or the main loop; the caller supplies them, so it
   schedule(s, fn)   calls fn once, s seconds from now (and returns at once)
   resolve_icon(spec, style)   optional: the PNG file for a widget's icon (see touchdeck_icons.py)
 """
+import time
+
 import touchdeck_core as core
 
 DEBOUNCE = 0.15          # seconds to let rapid focus changes settle before touching the Touch Bar
 SLIDER_EVERY = 0.12      # seconds between commands while a slider is being dragged
 RETRY = 3.0              # seconds before trying to reach t1mux again
+TICK = 1.0               # seconds between redraws of a row that shows live numbers
+HANDS_OFF = 1.5          # seconds after a slider moves before its value is read back from the source
 
 
 class Deck:
-    def __init__(self, layouts_dir, connect, spawn, schedule, log=print, resolve_icon=None):
+    def __init__(self, layouts_dir, connect, spawn, schedule, log=print, resolve_icon=None, sources=None,
+                 clock=time.monotonic):
         self.dir, self.connect, self.spawn, self.schedule, self.log = layouts_dir, connect, spawn, schedule, log
-        self.resolve_icon = resolve_icon
+        self.resolve_icon, self.sources, self.clock = resolve_icon, sources, clock
+        self.ticking = False
+        self.last_slide = -1e9
         self.layouts, self.errors = [], []
         self.client = None
         self.held = False            # we hold the Touch Bar (acquired and not yet released or dismissed)
@@ -82,7 +89,9 @@ class Deck:
         return True
 
     def draw(self, force=False):
-        widgets, self.actions = core.build(self.layout.widgets, self.trail, self.resolve_icon)
+        widgets, self.actions = core.build(self.layout.widgets, self.trail, self.resolve_icon,
+                                           self.sources.read if self.sources else None)
+        self.start_ticking()
         if self.held and not force and widgets == self.shown:
             return                                    # nothing changed (for example only the window title)
         try:
@@ -94,6 +103,20 @@ class Deck:
             self.shown = widgets
         except OSError:
             self.drop_client()
+
+    def start_ticking(self):
+        if self.sources and self.layout and not self.ticking and core.is_live(self.layout.widgets, self.trail):
+            self.ticking = True
+            self.schedule(TICK, self.tick)
+
+    def tick(self):
+        self.ticking = False
+        if not (self.held and self.client and self.layout):
+            return
+        if self.clock() - self.last_slide < HANDS_OFF:
+            self.start_ticking()                      # someone is dragging a slider; do not fight their hand
+            return
+        self.draw()
 
     def release(self):
         if self.held and self.client:
@@ -155,9 +178,10 @@ class Deck:
 
     def slide(self, ident, value):
         act = self.actions.get(ident)
-        if not act or act[0] != "slider" or not isinstance(value, int):
+        if not act or act[0] not in ("slider", "source") or not isinstance(value, int):
             return
         self.sliders[ident] = value
+        self.last_slide = self.clock()
         if not self.slider_due:
             self.slider_due = True
             self.schedule(SLIDER_EVERY, self.send_sliders)
@@ -169,6 +193,8 @@ class Deck:
             act = self.actions.get(ident)
             if act and act[0] == "slider":
                 self.run([a.replace("{value}", str(value)) for a in act[1]])
+            elif act and act[0] == "source" and self.sources:
+                self.sources.write(act[1], value)
 
     def run(self, argv):
         try:

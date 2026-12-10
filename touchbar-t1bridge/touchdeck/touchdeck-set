@@ -1,0 +1,5 @@
+#!/bin/sh
+# Give a TouchDeck bar or slider a number:  touchdeck-set NAME VALUE
+# The widget must have  "source": {"push": "NAME"}  in its layout. Example, from any script:  touchdeck-set keys 12
+[ $# -eq 2 ] || { echo "usage: touchdeck-set NAME VALUE" >&2; exit 2; }
+exec busctl --user call org.touchdeck.Daemon /org/touchdeck/Daemon org.touchdeck.Daemon Push sd "$1" "$2" >/dev/null

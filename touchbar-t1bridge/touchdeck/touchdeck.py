@@ -28,6 +28,7 @@ from gi.repository import GLib                # noqa: E402
 
 import touchdeck_core as core                 # noqa: E402
 import touchdeck_icons                        # noqa: E402
+from touchdeck_sources import Sources         # noqa: E402
 from t1mux_client import TouchbarClient       # noqa: E402
 from touchdeck_deck import Deck               # noqa: E402
 
@@ -57,6 +58,11 @@ class Service(dbus.service.Object):
     @dbus.service.method(IFACE, in_signature="sss")
     def Focus(self, window_class, window_name, caption):
         self.deck.focus(str(window_class), str(window_name), str(caption))
+
+    @dbus.service.method(IFACE, in_signature="sd")
+    def Push(self, name, value):
+        """Give a widget whose source is {"push": name} its number (see touchdeck-set)."""
+        self.deck.sources.push(str(name), float(value))
 
     @dbus.service.method(IFACE)
     def Reload(self):
@@ -128,7 +134,7 @@ def main():
         deck.pump()
         return deck.client is not None and deck.client.fileno() == fd
 
-    deck = Deck(layouts_dir, connect, spawn, schedule, log, touchdeck_icons.resolve)
+    deck = Deck(layouts_dir, connect, spawn, schedule, log, touchdeck_icons.resolve, Sources(spawn=spawn))
     service = Service(bus, deck)                              # noqa: F841
     script = FocusScript(bus)
 

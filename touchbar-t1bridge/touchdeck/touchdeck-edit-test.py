@@ -12,6 +12,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
     print("SKIP  editor: no graphical session")
     sys.exit(0)
+TMP = tempfile.mkdtemp(prefix="tdedit-")
+os.environ["T1MUX_SOCKET"] = os.path.join(TMP, "none.sock")      # never touch the real Touch Bar from a test
 loader = importlib.machinery.SourceFileLoader("tdedit", os.path.join(HERE, "touchdeck-edit.py"))
 spec = importlib.util.spec_from_loader("tdedit", loader)
 tdedit = importlib.util.module_from_spec(spec)
@@ -114,6 +116,71 @@ check("editor: picking the same app twice makes a second file, not an overwrite"
 ed.match_entry.set_text("org.test")
 ed.on_picked_for_match({"resourceClass": "org.picked", "caption": "A window"})
 check("editor: Pick window fills the App box", ed.match_entry.get_text() == "org.picked")
+
+# ---- data sources
+ed.name_entry.set_text("Src")
+ed.kind.set_selected(tdedit.KINDS.index("Bar"))
+ed.add_widget()
+w = ed.current()
+check("editor: a new bar is wired to the CPU by default", w["source"] == "cpu" and "{value}" in w["text"], w)
+ed.src_dd.set_selected(1 + tdedit.SRC_BUILTIN.index("memory"))
+check("editor: choosing a built-in changes the source", ed.current()["source"] == "memory", ed.current())
+ed.src_dd.set_selected(1 + len(tdedit.SRC_BUILTIN))              # "Output of a command"
+ed.src_arg.set_text("cat /run/user/1000/kps")
+ed.src_max.set_text("15")
+w = ed.current()
+check("editor: a command source with a range", w["source"] == {"command": "cat /run/user/1000/kps", "max": 15}, w["source"])
+check("editor: the source boxes are showing for it", ed.src_arg.get_visible() and ed.src_max.get_visible() and not ed.value_spin.get_visible())
+ed.src_dd.set_selected(1 + len(tdedit.SRC_BUILTIN) + 2)          # "Pushed by a program"
+ed.src_arg.set_text("keys")
+check("editor: a push source", ed.current()["source"] == {"push": "keys", "max": 15} or ed.current()["source"] == {"push": "keys"}, ed.current()["source"])
+ed.flush_save()
+ok = tdedit.core.load_file(os.path.join(d, ed.curfile))
+check("editor: a layout with sources saves and loads", ok and ok.widgets[-1]["source"]["push"] == "keys")
+ed.kind.set_selected(tdedit.KINDS.index("Slider"))
+ed.add_widget()
+check("editor: a new slider is wired to the volume and needs no command", ed.current()["source"] == "volume" and "run" not in ed.current())
+ed.src_dd.set_selected(0)
+check("editor: Fixed value removes the source", "source" not in ed.current() and ed.value_spin.get_visible())
+ed.src_dd.set_selected(1 + len(tdedit.SRC_BUILTIN))
+ed.src_arg.set_text("")
+ed.flush_save()
+check("editor: an empty command is not saved", tdedit.core.load_file(os.path.join(d, ed.curfile)).widgets[-1].get("source") != {"command": ""})
+
+# ---- the real Touch Bar: against t1mux and the fake hardware
+import subprocess
+HW, APP = os.path.join(TMP, "hw.sock"), os.path.join(TMP, "app.sock")
+fake = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "t1mux", "t1fakehw.py"), HW], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+fake.stdout.readline()
+mux = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "t1mux", "t1mux.py")],
+                       env=dict(os.environ, T1MUX_SOCKET=APP, T1MUX_HW_SOCKET=HW, T1MUX_BUILTIN="/bin/true"))
+import time
+try:
+    for _ in range(100):
+        if os.path.exists(APP):
+            break
+        time.sleep(0.05)
+    os.environ["T1MUX_SOCKET"] = APP
+    ed2 = tdedit.Editor(app, d)
+    ed2.layout_list.select_row(ed2.layout_list.get_row_at_index(1))
+    ed2.add_widget()
+    end = time.time() + 5
+    held = False
+    while time.time() < end and not held:
+        pump()
+        fake.stdin.write("status\n")
+        fake.stdin.flush()
+        held = "connected=1" in fake.stdout.readline()
+        time.sleep(0.1)
+    check("editor: the layout being edited is shown on the Touch Bar", ed2.held and held)
+    ed2.text_entry.set_text("LIVE")
+    pump()
+    check("editor: editing sends the change to the Touch Bar (no error from t1mux)", ed2.client is not None and ed2.held)
+    ed2.release_bar()
+    check("editor: closing lets go of the Touch Bar", not ed2.held)
+finally:
+    mux.terminate()
+    fake.terminate()
 
 print("\n%d of %d passed" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)

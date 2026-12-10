@@ -156,6 +156,33 @@ Icons need `python3-gobject`; without it buttons show their text only. A layout 
 app window has focus (you clicked the desktop or a panel), which suits a row of quick-launch buttons; see
 `examples/desktop.json`. It replaces the normal Touch Bar controls while it is showing, so add what you still want.
 
+### Bars, sliders and labels fed by live numbers
+
+While the editor is open, the layout you are working on is also shown on the real Touch Bar and follows your edits (taps
+on it do nothing; it is a preview). A bar, slider or label can take its number from a `"source"`, chosen in the editor under **Shows**:
+
+| Source | Shows |
+| --- | --- |
+| `cpu`, `memory`, `swap`, `battery` | percentages |
+| `cpu_temp`, `gpu_temp`, `fan` | temperatures (30 to 100 °C fills the bar) and fan speed |
+| `net_down`, `net_up` | network speed (fills at 100 Mbit/s) |
+| `volume`, `mic`, `brightness`, `kbd_backlight`, `media_position` | a slider on these **sets** them: volume and mic through `wpctl`, brightness through logind (no root needed), the playing track's position through MPRIS (VLC, Firefox, Spotify and so on) |
+| `{"command": "…"}` | any command that prints a number, run about once a second |
+| `{"file": "…"}` | a file holding a number |
+| `{"push": "name"}` | a number any program gives it |
+
+Add `"min"` and `"max"` to say which raw numbers are empty and full (default 0 to 100), and `"interval"` for how often
+(seconds). Use `{value}` (the percentage) and `{raw}` (the number with its unit) in the text:
+
+    {"type": "bar", "text": "KEYS {raw}/s", "source": {"push": "keys", "max": 15}}
+
+To feed that from your own program, for example a keys-per-second counter, have it run `touchdeck-set keys 7` whenever the
+number changes (see [touchdeck-set](touchdeck/touchdeck-set); it needs `busctl`). Or skip the program-to-daemon step and
+point `"command"` or `"file"` at wherever the program already writes its number. A slider whose source cannot be set (a
+command, say) still needs a `"run"` command to do anything; `{value}` in it is the handle position. See
+`examples/monitor.json`. The editor's preview shows the middle value for command, file and push sources so that it never
+runs what you are still typing.
+
 Not done yet: other keyboard shortcuts as button actions (the
 Touch Bar can only send Esc and F1 to F12 itself; anything else needs a separate virtual keyboard). GNOME has no
 focus feed yet. `python3 touchdeck/touchdeck-test.py` tests it without the hardware.

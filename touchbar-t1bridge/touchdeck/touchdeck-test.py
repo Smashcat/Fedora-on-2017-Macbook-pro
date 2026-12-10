@@ -88,7 +88,7 @@ inner, inner_actions = core.build(GOOD["widgets"], [GOOD["widgets"][2]["folder"]
 check("core: a folder gets an up button first", inner[0]["id"] == "up" and inner_actions["up"] == ("up",) and inner[1]["text"] == "DEEP", inner)
 
 ex, ex_errors = core.load_dir(os.path.join(HERE, "examples"))
-check("core: the example layouts load without problems", len(ex) == 3 and not ex_errors, ex_errors)
+check("core: the example layouts load without problems", len(ex) == 4 and not ex_errors, ex_errors)
 
 # ------------------------------------------------------------------ icons
 if touchdeck_icons.GdkPixbuf is None:
@@ -247,6 +247,146 @@ e.deck.focus("org.late")
 e.tick()
 check("deck: a new layout file is picked up on reload", e.log[-1][0] in ("update", "acquire") and e.log[-1][-1][0]["text"] == "LATE", e.log[-1])
 os.unlink(os.path.join(LAYOUTS, "late.json"))
+
+# ------------------------------------------------------------------ data sources for bars and sliders
+import touchdeck_sources as tsrc                     # noqa: E402
+
+def ok_source(s):
+    try:
+        tsrc.check_source(s)
+        return True
+    except ValueError:
+        return False
+
+check("sources: built-in names and the three custom kinds are accepted",
+      all(ok_source(s) for s in ("cpu", {"name": "volume"}, {"command": "echo 3"}, {"file": "~/x"}, {"push": "keys", "max": 15})))
+check("sources: unknown names, two kinds at once, empty text and a bad range are refused",
+      not any(ok_source(s) for s in ("nope", {"command": "x", "file": "y"}, {"command": ""}, {"push": "k", "min": 5, "max": 5}, {"push": "k", "interval": 0}, 5)))
+clock = [100.0]
+S = tsrc.Sources(sync=True, clock=lambda: clock[0])
+S.push("keys", 7.5)
+r = S.read({"push": "keys", "max": 15})
+check("sources: a pushed number becomes a percentage", r and r.pct == 50 and r.raw == 7.5, r)
+check("sources: nothing pushed yet means no reading", S.read({"push": "other"}) is None)
+check("sources: a command's number is read", S.read({"command": "echo 42 widgets"}).raw == 42)
+check("sources: a failing command means no reading, not a crash", S.read({"command": "false"}) is None and S.read({"command": "/no/such/prog"}) is None)
+numfile = os.path.join(tmp, "num")
+with open(numfile, "w") as f:
+    f.write("30\n")
+check("sources: a file's number is read", S.read({"file": numfile}).pct == 30)
+with open(numfile, "w") as f:
+    f.write("60\n")
+check("sources: the file is not re-read before its interval", S.read({"file": numfile}).pct == 30)
+clock[0] += 1.5
+check("sources: and is re-read after it", S.read({"file": numfile}).pct == 60)
+check("sources: values are clamped to 0..100", S.read({"file": numfile, "max": 20}).pct == 100 and S.read({"push": "keys", "min": 10, "max": 20}).pct == 0)
+check("sources: the preview never runs a command", S.read({"command": "touch " + os.path.join(tmp, "ran")}, preview=True).pct == 50
+      and not os.path.exists(os.path.join(tmp, "ran")))
+check("sources: {value} and {raw} fill the text", tsrc.apply_text("K {raw}/s {value}%", tsrc.Reading(50, 7.5, "7.5")) == "K 7.5/s 50%"
+      and tsrc.apply_text("K {value}", None) == "K --")
+for name in ("memory", "battery", "cpu_temp", "volume", "brightness", "net_down"):
+    try:
+        v = S.read(name)
+        good = v is None or 0 <= v.pct <= 100          # a machine without that hardware just has no reading
+    except Exception as ex:                               # noqa: BLE001
+        good, v = False, repr(ex)
+    check("sources: built-in %s reads or is absent, never crashes" % name, good, v)
+cpu1 = S.read("cpu")
+for _ in range(300000):
+    pass
+clock[0] += 1
+cpu2 = S.read("cpu")
+check("sources: cpu needs two samples, then gives a percentage", cpu1 is None and cpu2 is not None and 0 <= cpu2.pct <= 100, (cpu1, cpu2))
+check("sources: only some built-ins can be set by a slider", tsrc.can_write("volume") and tsrc.can_write({"name": "brightness"})
+      and not tsrc.can_write("cpu") and not tsrc.can_write({"command": "x"}))
+done = []
+W = tsrc.Sources(sync=True, spawn=done.append)
+W.write("volume", 40)
+W.write({"name": "brightness"}, 50)
+check("sources: setting volume runs wpctl", done and done[0] == ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "40%"], done)
+check("sources: setting brightness goes through logind (no root needed) when there is a backlight",
+      len(done) == 1 or (done[1][:5] == ["busctl", "call", "org.freedesktop.login1", done[1][3], "org.freedesktop.login1.Session"] and done[1][-1].isdigit()), done)
+check("sources: writing to a source that cannot be set does nothing", W.write("cpu", 10) is False)
+
+widgets = [{"type": "bar", "text": "KEYS {raw}", "source": {"push": "keys", "max": 15}},
+           {"type": "slider", "text": "VOL", "source": "volume"},
+           {"type": "slider", "text": "X", "source": "cpu"},
+           {"type": "label", "text": "L {value}", "source": {"push": "keys"}}]
+core.check_widgets(widgets)
+built, acts = core.build(widgets, (), None, S.read)
+check("core: a source sets the bar's value and fills its text", built[0]["value"] == 50 and built[0]["text"] == "KEYS 7.5" and "source" not in built[0], built[0])
+check("core: a slider on a settable built-in sets it itself; one on a read-only source has no action",
+      acts.get("0.1") == ("source", "volume") and "0.2" not in acts, acts)
+check("core: a label can show a number in its text", built[3]["text"] == "L 8", built[3])      # 7.5 on the default 0-100 scale
+try:
+    core.check_widgets([{"type": "button", "text": "B", "source": "cpu", "run": "ls"}])
+    refused = False
+except ValueError:
+    refused = True
+check("core: only bars, sliders and labels can have a source", refused)
+write("badsrc.json", {"match": "x", "widgets": [{"type": "bar", "text": "B", "source": "nonsense"}]})
+check("core: a bad source is reported by file", any(m.startswith("badsrc.json") and "nonsense" in m for m in core.load_dir(LAYOUTS)[1]))
+os.unlink(os.path.join(LAYOUTS, "badsrc.json"))
+
+# the deck redraws a live row every second, and a drag on a settable slider sets it
+write("live.json", {"match": "org.live", "widgets": [{"type": "bar", "text": "K {raw}", "source": {"push": "keys", "max": 100}},
+                                                        {"type": "slider", "text": "VOL", "source": "volume"}]})
+class Clock:
+    t = 0.0
+fc = Clock()
+LS = tsrc.Sources(sync=True, spawn=lambda a: None)
+env = Env.__new__(Env)
+env.log, env.spawned, env.queue, env.fail_connect, env.clients, env.messages = [], [], [], False, [], []
+env.deck = Deck(LAYOUTS, env.connect, env.spawned.append, lambda s, fn: env.queue.append((s, fn)), env.messages.append,
+                None, LS, lambda: fc.t)
+def settle():
+    """Run what is waiting except the once-a-second refresh (which would reschedule itself for ever)."""
+    while True:
+        due = [q for q in env.queue if q[1].__name__ != "tick"]
+        if not due:
+            return
+        for q in due:
+            env.queue.remove(q)
+            q[1]()
+
+
+settle()
+LS.push("keys", 10)
+env.deck.focus("org.live")
+settle()
+shown = [x for x in env.log if x[0] == "acquire"][-1][2]
+check("live: the first draw has the number", shown[0]["text"] == "K 10" and shown[0]["value"] == 10, shown[0])
+n0 = len(env.log)
+env.deck.sources.push("keys", 30)
+fc.t += 1.2
+for _ in range(2):
+    env.queue.sort(key=lambda q: q[0])
+    due = [q for q in env.queue if q[0] >= 1.0 or q[1].__name__ == "tick"]
+    for q in due:
+        env.queue.remove(q)
+        q[1]()
+last = env.log[-1]
+check("live: a second later the new number is drawn without any focus change", len(env.log) > n0 and last[0] == "update" and last[1][0]["text"] == "K 30", env.log[n0:])
+n1 = len(env.log)
+for q in [q for q in env.queue if q[1].__name__ == "tick"]:
+    env.queue.remove(q)
+    q[1]()
+check("live: nothing is sent when the numbers have not changed", len(env.log) == n1, env.log[n1:])
+env.deck.sources.push("keys", 50)
+sl =[w for w in last[1] if w["type"] == "slider"][0]["id"]
+env.clients[-1].events.append({"event": "slider", "id": sl, "value": 33})
+env.deck.pump()
+fc.t += 0.2
+for q in [q for q in env.queue if q[1].__name__ == "send_sliders"]:
+    env.queue.remove(q)
+    q[1]()
+check("live: dragging a slider on a built-in does not spawn a user command", env.spawned == [], env.spawned)
+n2 = len(env.log)
+for q in [q for q in env.queue if q[1].__name__ == "tick"]:
+    env.queue.remove(q)
+    q[1]()
+check("live: the row is not redrawn under the user's finger", len(env.log) == n2, env.log[n2:])
+os.unlink(os.path.join(LAYOUTS, "live.json"))
 
 # ------------------------------------------------------------------ end to end against t1mux and the fake hardware
 HW, APP, MARK, DUMMY = (os.path.join(tmp, n) for n in ("hw.sock", "app.sock", "builtin.pid", "builtin.sh"))
