@@ -7,9 +7,15 @@ open it writes a black frame a few times a second and the real camera is OFF (in
 the virtual camera, it starts ffmpeg (software H.264 decode of /dev/video0) and copies the frames in. A few seconds
 after the last app closes it, the real camera is stopped again.
 
+While idle it sleeps: an inotify watch on the virtual camera wakes it when an app opens or closes the device, and
+it only does a slow safety scan (T1CAM_IDLE_SCAN) in case an event was missed. Walking /proc is the expensive part,
+so it is never done on a short timer while nothing is happening.
+
 Environment: T1CAM_WIDTH / T1CAM_HEIGHT (default 1280x720), T1CAM_GRACE seconds (default 4),
+T1CAM_IDLE_SCAN seconds between safety scans while idle (default 5),
 T1CAM_VIRTUAL (/dev/video10), T1CAM_SOURCE (/dev/video0).
 """
+import ctypes
 import fcntl
 import os
 import select
@@ -23,6 +29,10 @@ import time
 W = int(os.environ.get("T1CAM_WIDTH", "1280"))
 H = int(os.environ.get("T1CAM_HEIGHT", "720"))
 GRACE = float(os.environ.get("T1CAM_GRACE", "4"))
+IDLE_SCAN = float(os.environ.get("T1CAM_IDLE_SCAN", "5"))   # safety scan while idle (an inotify event also triggers one)
+ACTIVE_SCAN = 1.0                                   # how often to look for readers while the camera is running
+EVENT_DELAY = 0.3                                   # after an open/close event, scan once the dust has settled
+IN_OPEN, IN_CLOSE = 0x20, 0x18                      # IN_CLOSE_WRITE | IN_CLOSE_NOWRITE
 VIRTUAL = os.environ.get("T1CAM_VIRTUAL", "/dev/video10")
 SOURCE = os.environ.get("T1CAM_SOURCE", "/dev/video0")
 FRAME = W * H * 2                                   # YUYV
@@ -58,6 +68,21 @@ def set_format(fd):
     # struct v4l2_pix_format at offset 8: width height pixelformat field bytesperline sizeimage colorspace
     struct.pack_into("<7I", buf, 8, W, H, V4L2_PIX_FMT_YUYV, V4L2_FIELD_NONE, W * 2, FRAME, 8)   # 8 = V4L2_COLORSPACE_REC709? use SRGB(8)
     fcntl.ioctl(fd, VIDIOC_S_FMT, buf)
+
+
+def watch_opens(path):
+    """A non-blocking inotify fd that becomes readable when `path` is opened or closed, or None if that fails."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if fd < 0:
+            return None
+        if libc.inotify_add_watch(fd, os.fsencode(path), IN_OPEN | IN_CLOSE) < 0:
+            os.close(fd)
+            return None
+        return fd
+    except (OSError, AttributeError):
+        return None
 
 
 def readers_of(path, own_pid):
@@ -96,6 +121,31 @@ class Bridge:
         self.child_started = 0.0
         self.retry_at = 0.0
         self.frames = 0
+        self.ifd = watch_opens(VIRTUAL)             # after our own open, so we never see ourselves
+        self.wake_r, self.wake_w = os.pipe()        # lets SIGTERM interrupt the idle sleep
+        os.set_blocking(self.wake_r, False)
+        os.set_blocking(self.wake_w, False)
+
+    def poke(self, *_):
+        self.running = False
+        try:
+            os.write(self.wake_w, b"x")
+        except OSError:
+            pass
+
+    def drain_events(self):
+        """True if the virtual camera was opened or closed since last time."""
+        if self.ifd is None:
+            return False
+        got = False
+        try:
+            while os.read(self.ifd, 4096):
+                got = True
+        except BlockingIOError:
+            pass
+        except OSError:
+            self.ifd = None                         # fall back to polling
+        return got
 
     def write_frame(self, data):
         try:
@@ -132,17 +182,25 @@ class Bridge:
         log("camera stopped")
 
     def run(self):
-        signal.signal(signal.SIGTERM, lambda *_: setattr(self, "running", False))
-        signal.signal(signal.SIGINT, lambda *_: setattr(self, "running", False))
+        signal.signal(signal.SIGTERM, self.poke)
+        signal.signal(signal.SIGINT, self.poke)
         self.write_frame(BLACK)
         notify("READY=1")
-        log("ready: %dx%d on %s, camera off until an app opens it" % (W, H, VIRTUAL))
+        log("ready: %dx%d on %s, camera off until an app opens it (%s)"
+            % (W, H, VIRTUAL, "inotify" if self.ifd is not None else "polling"))
         own = os.getpid()
+        idle_scan = IDLE_SCAN if self.ifd is not None else 0.5
         try:
             while self.running:
                 now = time.monotonic()
+                if self.drain_events():
+                    if not self.child:
+                        self.write_frame(BLACK)     # an app just opened it: give it something to start with
+                    self.next_scan = min(self.next_scan, now + EVENT_DELAY)
+                scanned = False
                 if now >= self.next_scan:
-                    self.next_scan = now + 0.25
+                    scanned = True
+                    self.next_scan = now + (ACTIVE_SCAN if self.child else idle_scan)
                     if readers_of(VIRTUAL, own):
                         self.last_reader = now
                         if not self.child:
@@ -168,10 +226,13 @@ class Bridge:
                         self.next_black = now + 0.2
                         self.write_frame(BLACK)
                 else:
-                    if now >= self.next_black:
-                        self.next_black = now + 0.25
+                    if scanned:
                         self.write_frame(BLACK)
-                    time.sleep(0.05)
+                    timeout = max(0.0, self.next_scan - time.monotonic())
+                    if self.ifd is not None:
+                        select.select([self.ifd, self.wake_r], [], [], timeout)
+                    else:
+                        select.select([self.wake_r], [], [], min(timeout, 0.25))
         finally:
             self.stop_camera()
             os.close(self.vfd)
