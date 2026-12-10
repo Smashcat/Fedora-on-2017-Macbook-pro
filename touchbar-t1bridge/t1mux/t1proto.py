@@ -125,8 +125,24 @@ class Canvas:
     def text_width(s, scale):
         return max(0, 6 * scale * len(s) - scale)
 
-    def blit(self, x, y, icon):
-        """Draw an icon (w, h, RGBA bytes) with alpha blending. Parts outside the canvas are skipped."""
+    def rrect(self, x, y, w, h, r, c):
+        """A filled rectangle with corners rounded to radius r (pixels)."""
+        r = max(0, min(r, w // 2, h // 2))
+        if r == 0:
+            self.rect(x, y, w, h, c)
+            return
+        for dy in range(h):
+            edge = dy if dy < r else (h - 1 - dy if dy >= h - r else r)
+            if edge < r:
+                d = r - edge - 0.5
+                inset = r - int((r * r - d * d) ** 0.5 + 0.5)
+            else:
+                inset = 0
+            self.rect(x + inset, y + dy, w - 2 * inset, 1, c)
+
+    def blit(self, x, y, icon, tint=None):
+        """Draw an icon (w, h, RGBA bytes) with alpha blending. Parts outside the canvas are skipped.
+        With tint=(r, g, b) only the icon's alpha is used and it is drawn in that colour (for text images)."""
         w, h, rgba = icon
         for iy in range(h):
             yy = y + iy
@@ -141,17 +157,18 @@ class Canvas:
                 if a == 0:
                     continue
                 d = (yy * self.w + xx) * 4
+                sr, sg, sb = tint if tint else (rgba[s], rgba[s + 1], rgba[s + 2])
                 if a == 255:
-                    self.px[d:d + 3] = bytes((rgba[s + 2], rgba[s + 1], rgba[s]))
+                    self.px[d:d + 3] = bytes((sb, sg, sr))
                 else:
-                    for k, src in ((0, rgba[s + 2]), (1, rgba[s + 1]), (2, rgba[s])):
+                    for k, src in ((0, sb), (1, sg), (2, sr)):
                         self.px[d + k] = (src * a + self.px[d + k] * (255 - a)) // 255
 
 
 MAX_ICON_BYTES, MAX_ICON_SIDE = 256 * 1024, 128
 
 
-def read_png_rgba(path):
+def read_png_rgba(path, max_w=MAX_ICON_SIDE, max_h=MAX_ICON_SIDE):
     """(width, height, RGBA bytes) from an 8-bit RGBA, non-interlaced PNG, or None if it is anything else or too big.
     TouchDeck writes its icons in exactly this form; this keeps the renderer free of image libraries."""
     try:
@@ -175,7 +192,7 @@ def read_png_rgba(path):
         if not hdr or hdr[2:] != (8, 6, 0, 0, 0):
             return None
         w, h = hdr[0], hdr[1]
-        if not 0 < w <= MAX_ICON_SIDE or not 0 < h <= MAX_ICON_SIDE:
+        if not 0 < w <= max_w or not 0 < h <= max_h:
             return None
         raw = zlib.decompress(b"".join(idat))
         stride, bpp = w * 4, 4

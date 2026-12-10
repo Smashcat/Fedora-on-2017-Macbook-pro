@@ -30,11 +30,11 @@ class TouchbarClient:
     def _send(self, obj):
         self.sock.send(json.dumps(obj).encode())
 
-    def acquire(self, name, layout):
-        self._send({"op": "acquire", "name": name, "layout": layout})
+    def acquire(self, name, layout, theme=None):
+        self._send({"op": "acquire", "name": name, "layout": layout, "theme": theme})
 
-    def update(self, layout):
-        self._send({"op": "update", "layout": layout})
+    def update(self, layout, theme=None):
+        self._send({"op": "update", "layout": layout, "theme": theme})
 
     def release(self):
         self._send({"op": "release"})

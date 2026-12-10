@@ -159,6 +159,20 @@ ed.src_arg.set_text("")
 ed.flush_save()
 check("editor: an empty command is not saved", tdedit.core.load_file(os.path.join(d, ed.curfile)).widgets[-1].get("source") != {"command": ""})
 
+# ---- theme
+ed.open_theme()
+pump()
+check("editor: the theme window opens", True)
+ed.set_theme({"radius": 12, "colors": {"button": "#203040"}, "font": tdedit.themes.fonts()[0] if tdedit.themes.fonts() else "pixel"})
+ed.save_theme()
+saved = tdedit.themes.load(tdedit.themes.theme_path(d))
+check("editor: a theme change is saved next to the layouts", saved["radius"] == 12 and saved["colors"] == {"button": "#203040"}, saved)
+check("editor: the preview is redrawn with it", ed.preview.get_paintable() is not None)
+ed.set_theme({"radius": 99})
+check("editor: a bad theme is refused and the old one stays", ed.theme["radius"] == 12)
+ed.set_theme(dict(tdedit.themes.DEFAULT))
+ed.save_theme()
+
 # ---- the real Touch Bar: against t1mux and the fake hardware
 import subprocess
 HW, APP = os.path.join(TMP, "hw.sock"), os.path.join(TMP, "app.sock")

@@ -28,6 +28,7 @@ from gi.repository import GLib                # noqa: E402
 
 import touchdeck_core as core                 # noqa: E402
 import touchdeck_icons                        # noqa: E402
+import touchdeck_theme                        # noqa: E402
 from touchdeck_sources import Sources         # noqa: E402
 from t1mux_client import TouchbarClient       # noqa: E402
 from touchdeck_deck import Deck               # noqa: E402
@@ -149,8 +150,9 @@ def main():
 
     def signature():
         try:
-            return tuple(sorted((n, os.stat(os.path.join(layouts_dir, n)).st_mtime_ns)
-                                for n in os.listdir(layouts_dir) if n.endswith(".json")))
+            files = [os.path.join(layouts_dir, n) for n in os.listdir(layouts_dir) if n.endswith(".json")]
+            files.append(touchdeck_theme.theme_path(layouts_dir))
+            return tuple(sorted((f, os.stat(f).st_mtime_ns) for f in files if os.path.exists(f)))
         except OSError:
             return ()
 

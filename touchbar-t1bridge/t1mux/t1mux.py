@@ -19,6 +19,10 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                {"type":"button","id":ID,"text":TEXT,"color":NAME,"w":PX}
                {"type":"label","text":TEXT,"color":NAME,"w":PX}
                {"type":"slider","id":ID,"value":0-100,"text":TEXT,"color":NAME,"w":PX}
+  theme       acquire and update may carry "theme":{"radius":0-30, "colors":{NAME:"#rrggbb"}, "palette":{COLOR NAME:"#rrggbb"}}
+               NAME is one of: button border bar_fill bar_track text label_text pressed pressed_text background
+  text images any widget may add "text_img":PATH, an 8-bit RGBA PNG up to 1500x56 (TouchDeck renders text in a system font);
+               only its alpha is used, drawn in the widget's text colour in place of the built-in pixel font
   icons       a button, key or label may add "icon":PATH, an 8-bit RGBA PNG up to 128x128 (TouchDeck makes these);
                it is drawn before the text, and a widget with an icon and no text is an icon-only button
 A BACK button at the far left is always drawn by t1mux. Tapping it takes the Touch Bar away from the top app
@@ -80,6 +84,62 @@ def icon_of(widget):
     return _ICONS[key]
 
 
+TEXT_MAX_W, TEXT_MAX_H = 1500, 56
+THEME_COLORS = {"button": (34, 34, 40), "border": (90, 90, 105), "bar_fill": (70, 90, 230), "bar_track": (34, 34, 40),
+                "text": (255, 255, 255), "label_text": (210, 210, 220), "pressed": (235, 235, 235), "pressed_text": (0, 0, 0),
+                "background": (0, 0, 0)}
+DEFAULT_THEME = {"radius": 0, "colors": dict(THEME_COLORS), "palette": {}}
+
+
+def _rgb(v, what):
+    if isinstance(v, str) and len(v) == 7 and v[0] == "#":
+        try:
+            return int(v[1:3], 16), int(v[3:5], 16), int(v[5:7], 16)
+        except ValueError:
+            pass
+    raise ValueError("%s must be a colour like #3050e0" % what)
+
+
+def normalize_theme(obj):
+    """A theme dict as drawn: radius, colors (all THEME_COLORS keys) and palette (overrides of the named colours)."""
+    if obj is None:
+        return DEFAULT_THEME
+    if not isinstance(obj, dict):
+        raise ValueError("theme must be an object")
+    colors, palette = dict(THEME_COLORS), {}
+    for k, v in (obj.get("colors") or {}).items():
+        if k not in THEME_COLORS:
+            raise ValueError("unknown theme colour %r" % k)
+        colors[k] = _rgb(v, "theme colour " + k)
+    for k, v in (obj.get("palette") or {}).items():
+        if k not in COLORS:
+            raise ValueError("palette colour must be one of: " + ", ".join(sorted(COLORS)))
+        palette[k] = _rgb(v, "palette colour " + k)
+    return {"radius": _int(obj.get("radius", 0), 0, 30, "radius"), "colors": colors, "palette": palette}
+
+
+def text_img_of(widget):
+    """(w, h, RGBA bytes) for a widget's rendered-text image, or None (then the pixel font draws the text)."""
+    path = widget.get("text_img")
+    if not path or not widget.get("text"):
+        return None
+    try:
+        key = (path, os.stat(path).st_mtime_ns, "text")
+    except OSError:
+        return None
+    if key not in _ICONS:
+        if len(_ICONS) > 64:
+            _ICONS.clear()
+        _ICONS[key] = read_png_rgba(path, TEXT_MAX_W, TEXT_MAX_H)
+    return _ICONS[key]
+
+
+def text_w(widget):
+    """Width in pixels of a widget's text, in whichever font it will be drawn."""
+    img = text_img_of(widget)
+    return img[0] if img else Canvas.text_width(widget["text"], 4)
+
+
 def normalize_layout(obj):
     if not isinstance(obj, list) or len(obj) > MAX_WIDGETS:
         raise ValueError("layout must be a list of at most %d widgets" % MAX_WIDGETS)
@@ -101,6 +161,10 @@ def normalize_layout(obj):
         if not isinstance(text, str) or len(text) > 64:
             raise ValueError("text must be a string of at most 64 characters")
         n["text"] = text
+        if w.get("text_img") is not None:
+            if not isinstance(w["text_img"], str) or not 1 <= len(w["text_img"]) <= 300:
+                raise ValueError("text_img must be a PNG file path")
+            n["text_img"] = w["text_img"]
         if w.get("icon") is not None:
             if n["type"] not in ("button", "key", "label") or not isinstance(w["icon"], str) or not 1 <= len(w["icon"]) <= 300:
                 raise ValueError("icon must be a PNG file path, on a button, key or label")
@@ -121,7 +185,7 @@ def place(layout, height):
     """Left to right after the BACK button. Returns [(index, (x, y, w, h))]."""
     x, rects = SYS_W + 12, []
     for i, w in enumerate(layout):
-        tw = Canvas.text_width(w["text"], 4)
+        tw = text_w(w)
         icon = icon_of(w)
         iw = (icon[0] + (ICON_GAP if tw else 0)) if icon else 0
         least = 120 if tw or not icon else 90
@@ -140,43 +204,63 @@ def widget_id(wd):
     return wd["id"] if wd["type"] != "key" else "key:" + wd["key"]
 
 
+def draw_text(canvas, wd, text, x, y, w, h, ty, fg):
+    """Text at x: the rendered image if the widget has one, else the pixel font. fg is an (r, g, b) tuple."""
+    img = text_img_of(wd) if text == wd["text"] else None
+    if img:
+        canvas.blit(x, y + (h - img[1]) // 2, img, tint=fg)
+    elif text:
+        canvas.text(x, ty, text, 4, color(*fg))
+
+
 def draw_content(canvas, wd, x, y, w, h, ty, fg, centered):
     """An optional icon, then the text, centered in the widget (or from its left edge, for labels)."""
     text = wd["text"]
-    tw = Canvas.text_width(text, 4)
+    tw = text_w(wd)
     icon = icon_of(wd)
     iw = (icon[0] + (ICON_GAP if tw else 0)) if icon else 0
     cx = x + ((w - tw - iw) // 2 if centered else 12)
     if icon:
         canvas.blit(cx, y + (h - icon[1]) // 2, icon)
         cx += iw
-    if text:
-        canvas.text(cx, ty, text, 4, fg)
+    draw_text(canvas, wd, text, cx, y, w, h, ty, fg)
 
 
-def draw(canvas, layout, pressed):
-    canvas.rect(0, 0, canvas.w, canvas.h, BLACK)
+def draw(canvas, layout, pressed, theme=None):
+    th = theme or DEFAULT_THEME
+    c, r = th["colors"], th["radius"]
+    named = dict(COLORS, **th["palette"])
+    canvas.rect(0, 0, canvas.w, canvas.h, color(*c["background"]))
     ty = (canvas.h - 28) // 2
     canvas.rect(0, 0, SYS_W, canvas.h, GRID)
     canvas.text((SYS_W - Canvas.text_width("BACK", 4)) // 2, ty, "BACK", 4, WHITE)
     for i, (x, y, w, h) in place(layout, canvas.h):
         wd = layout[i]
-        base = color(*COLORS[wd["color"]]) if wd["color"] else DARK
+        base = color(*named[wd["color"]]) if wd["color"] else color(*c["button"])
         if wd["type"] == "label":
-            draw_content(canvas, wd, x, y, w, h, ty, color(210, 210, 220), centered=False)
+            draw_content(canvas, wd, x, y, w, h, ty, c["label_text"], centered=False)
         elif wd["type"] in ("button", "key"):
             on = widget_id(wd) in pressed
-            canvas.rect(x, y, w, h, GRID)
+            canvas.rrect(x, y, w, h, r, color(*c["border"]))
             flash = not icon_of(wd)               # icons are light, so a pressed button with one is shaded, not inverted
-            canvas.rect(x + 2, y + 2, w - 4, h - 4, (color(235, 235, 235) if flash else color(130, 130, 150)) if on else base)
-            draw_content(canvas, wd, x, y, w, h, ty, BLACK if on and flash else WHITE, centered=True)
+            fill = (color(*c["pressed"]) if flash else color(130, 130, 150)) if on else base
+            canvas.rrect(x + 2, y + 2, w - 4, h - 4, max(0, r - 2), fill)
+            draw_content(canvas, wd, x, y, w, h, ty, c["pressed_text"] if on and flash else c["text"], centered=True)
         else:
-            canvas.rect(x, y, w, h, GRID)
-            canvas.rect(x + 2, y + 2, w - 4, h - 4, DARK)
+            canvas.rrect(x, y, w, h, r, color(*c["border"]))
+            canvas.rrect(x + 2, y + 2, w - 4, h - 4, max(0, r - 2), color(*c["bar_track"]))
             fill = (w - 4) * wd["value"] // 100
-            canvas.rect(x + 2, y + 2, fill, h - 4, color(*COLORS[wd["color"]]) if wd["color"] else color(70, 90, 230))
-            label = wd["text"] if wd["type"] == "bar" else (wd["text"] + " " if wd["text"] else "") + str(wd["value"])
-            canvas.text(x + (w - Canvas.text_width(label, 4)) // 2, ty, label, 4, WHITE)
+            fcol = color(*named[wd["color"]]) if wd["color"] else color(*c["bar_fill"])
+            if fill >= 2 * max(0, r - 2) or r <= 2:
+                canvas.rrect(x + 2, y + 2, fill, h - 4, max(0, r - 2), fcol)
+            elif fill > 0:
+                canvas.rrect(x + 2, y + 2, fill, h - 4, fill // 2, fcol)
+            if wd["type"] == "bar" or text_img_of(wd):
+                label = wd["text"]
+            else:
+                label = (wd["text"] + " " if wd["text"] else "") + str(wd["value"])
+            lw = text_w(wd) if label == wd["text"] else Canvas.text_width(label, 4)
+            draw_text(canvas, wd, label, x + (w - lw) // 2, y, w, h, ty, c["text"])
 
 
 # ---------------------------------------------------------------- the multiplexer
@@ -185,6 +269,7 @@ class AppConn:
         self.sock = sock
         self.name = "?"
         self.layout = []
+        self.theme = DEFAULT_THEME
 
 
 class Mux:
@@ -250,19 +335,24 @@ class Mux:
             op = msg["op"]
             if op == "acquire":
                 layout = normalize_layout(msg.get("layout", []))
+                theme = normalize_theme(msg.get("theme"))
                 c.name = str(msg.get("name", "?"))[:32]
                 prev = self.stack[-1] if self.stack else None
                 if c in self.stack:
                     self.stack.remove(c)
                 self.stack.append(c)
                 c.layout = layout
+                c.theme = theme
                 self.grab, self.pressed = {}, set()
                 if prev is not None and prev is not c:
                     self.tell(prev, {"event": "suspended"})
                 self.tell(c, {"event": "acquired"})
                 log("acquired by", c.name)
             elif op == "update":
-                c.layout = normalize_layout(msg.get("layout", []))
+                layout = normalize_layout(msg.get("layout", []))
+                if "theme" in msg:
+                    c.theme = normalize_theme(msg["theme"])
+                c.layout = layout
             elif op == "release":
                 self.remove_from_stack(c)
                 log("released by", c.name)
@@ -330,7 +420,7 @@ class Mux:
         self.hw.dirty = True
 
     def paint(self, canvas):
-        draw(canvas, self.stack[-1].layout if self.stack else [], self.pressed)
+        draw(canvas, self.stack[-1].layout if self.stack else [], self.pressed, self.stack[-1].theme if self.stack else None)
 
     # -- the stock renderer and the hardware connection
     def spawn_child(self):

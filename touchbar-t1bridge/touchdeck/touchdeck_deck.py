@@ -9,6 +9,7 @@ Nothing here knows about D-Bus or the main loop; the caller supplies them, so it
 import time
 
 import touchdeck_core as core
+import touchdeck_theme as themes
 
 DEBOUNCE = 0.15          # seconds to let rapid focus changes settle before touching the Touch Bar
 SLIDER_EVERY = 0.12      # seconds between commands while a slider is being dragged
@@ -23,6 +24,7 @@ class Deck:
         self.dir, self.connect, self.spawn, self.schedule, self.log = layouts_dir, connect, spawn, schedule, log
         self.resolve_icon, self.sources, self.clock = resolve_icon, sources, clock
         self.ticking = False
+        self.theme, self.shown_theme = dict(themes.DEFAULT), None
         self.last_slide = -1e9
         self.layouts, self.errors = [], []
         self.client = None
@@ -41,6 +43,11 @@ class Deck:
 
     # ------------------------------------------------------------ layouts
     def reload(self):
+        try:
+            self.theme = themes.load(themes.theme_path(self.dir))
+        except (OSError, ValueError) as e:
+            self.log("theme ignored: %s" % e)
+            self.theme = dict(themes.DEFAULT)
         self.layouts, self.errors = core.load_dir(self.dir)
         for e in self.errors:
             self.log("layout skipped: " + e)
@@ -90,17 +97,20 @@ class Deck:
 
     def draw(self, force=False):
         widgets, self.actions = core.build(self.layout.widgets, self.trail, self.resolve_icon,
-                                           self.sources.read if self.sources else None)
+                                           self.sources.read if self.sources else None,
+                                           lambda text: themes.text_image(self.theme, text))
+        look = themes.protocol(self.theme)
         self.start_ticking()
-        if self.held and not force and widgets == self.shown:
+        if self.held and not force and widgets == self.shown and look == self.shown_theme:
             return                                    # nothing changed (for example only the window title)
         try:
             if self.held:
-                self.client.update(widgets)
+                self.client.update(widgets, look)
             else:
-                self.client.acquire("TouchDeck: " + self.layout.name, widgets)
+                self.client.acquire("TouchDeck: " + self.layout.name, widgets, look)
                 self.held = True
             self.shown = widgets
+            self.shown_theme = look
         except OSError:
             self.drop_client()
 

@@ -129,10 +129,10 @@ class FakeClient:
     def __init__(self, log):
         self.log, self.events = log, []
 
-    def acquire(self, name, layout):
+    def acquire(self, name, layout, theme=None):
         self.log.append(("acquire", name, layout))
 
-    def update(self, layout):
+    def update(self, layout, theme=None):
         self.log.append(("update", layout))
 
     def release(self):
@@ -387,6 +387,84 @@ for q in [q for q in env.queue if q[1].__name__ == "tick"]:
     q[1]()
 check("live: the row is not redrawn under the user's finger", len(env.log) == n2, env.log[n2:])
 os.unlink(os.path.join(LAYOUTS, "live.json"))
+
+# ------------------------------------------------------------------ the theme: font, rounding, default colours
+import touchdeck_theme as themes                     # noqa: E402
+from t1mux import normalize_theme                    # noqa: E402
+from t1proto import color                            # noqa: E402
+
+def bad_theme(obj):
+    try:
+        themes.check(obj)
+        return False
+    except ValueError:
+        return True
+
+check("theme: an empty theme is the default", themes.check({}) == themes.DEFAULT and themes.protocol(themes.check({})) is None)
+check("theme: bad values are refused", all(bad_theme(t) for t in (
+    [], {"colour": 1}, {"radius": 31}, {"radius": "5"}, {"font_size": 5}, {"font": ""}, {"bold": 1},
+    {"colors": {"nope": "#000000"}}, {"colors": {"button": "red"}}, {"palette": {"pink": "#ffffff"}})))
+tpath = os.path.join(tmp, "theme.json")
+themes.save(tpath, {"radius": 9, "colors": {"button": "#102030"}, "font": "Test Sans"})
+check("theme: saves and loads", themes.load(tpath)["radius"] == 9 and themes.load(tpath)["colors"] == {"button": "#102030"})
+check("theme: a missing file is the default", themes.load(os.path.join(tmp, "none.json")) == themes.DEFAULT)
+check("theme: rounding and colours are what t1mux is sent", themes.protocol(themes.load(tpath)) == {"radius": 9, "colors": {"button": "#102030"}, "palette": {}})
+try:
+    normalize_theme({"radius": 99})
+    refused = False
+except ValueError:
+    refused = True
+check("theme: t1mux refuses a radius out of range", refused)
+
+btn = normalize_layout([{"type": "button", "id": "a", "text": "GO"}])
+def pixel(cv, x, y):
+    return bytes(cv.px[(y * cv.w + x) * 4:(y * cv.w + x) * 4 + 3])
+cv = Canvas(2170, 60)
+draw(cv, btn, set())
+bx, by, bw, bh = dict(place(btn, 60))[0]
+square = pixel(cv, bx, by)
+draw(cv, btn, set(), normalize_theme({"radius": 14}))
+check("theme: with a radius the corners are cut away, the middle is not", pixel(cv, bx, by) != square and pixel(cv, bx + bw // 2, by + bh // 2) != pixel(cv, bx, by)
+      and pixel(cv, bx, by) == color(0, 0, 0)[:3], (pixel(cv, bx, by), square))
+draw(cv, btn, set(), normalize_theme({"colors": {"button": "#ff0000", "background": "#00ff00"}}))
+check("theme: default colours apply to widgets without their own", pixel(cv, bx + 6, by + 6) == color(255, 0, 0)[:3] and pixel(cv, 2000, 30) == color(0, 255, 0)[:3])
+blue = normalize_layout([{"type": "button", "id": "a", "text": "GO", "color": "blue"}])
+draw(cv, blue, set(), normalize_theme({"palette": {"blue": "#00ff00"}}))
+check("theme: the palette changes what a named colour looks like", pixel(cv, bx + 6, by + 6) == color(0, 255, 0)[:3])
+draw(cv, normalize_layout([{"type": "bar", "text": "B", "value": 100}]), set(), normalize_theme({"colors": {"bar_fill": "#ff00ff"}, "radius": 8}))
+check("theme: the bar fill colour applies", pixel(cv, bx + 40, 12) == color(255, 0, 255)[:3])
+
+fam = themes.fonts()
+if fam:
+    th = themes.check({"font": fam[0], "font_size": 24})
+    png = themes.text_image(th, "Hello 42")
+    img = png and read_png_rgba(png, 1500, 56)
+    check("theme: a system font becomes a text image t1mux can read", img and 20 < img[0] <= 1500 and img[1] <= 56, (png, img and img[:2]))
+    check("theme: the image has lit pixels (alpha) and is white", img and sum(1 for i in range(3, len(img[2]), 4) if img[2][i] > 200) > 40
+          and img[2][0:3] in (b"\xff\xff\xff", b"\x00\x00\x00") )
+    check("theme: the pixel font and empty text need no image", themes.text_image(themes.DEFAULT, "X") is None and themes.text_image(th, "") is None)
+    check("theme: the same text is made once", themes.text_image(th, "Hello 42") == png)
+    tw, _ = core.build([{"type": "button", "text": "HELLO", "run": "true"}], (), None, None, lambda t: themes.text_image(th, t))
+    check("theme: build puts the image in the widget and t1mux sizes it by the image", tw[0]["text_img"].endswith(".png")
+          and dict(place(normalize_layout(tw), 60))[0][2] != dict(place(normalize_layout([dict(tw[0], text_img=None)]), 60))[0][2], tw)
+    tcv = Canvas(2170, 60)
+    draw(tcv, normalize_layout(tw), set(), normalize_theme({"radius": 6}))
+    tx, ty_, tw_, _th = dict(place(normalize_layout(tw), 60))[0]
+    lit = sum(1 for y in range(10, 50) for x in range(tx, tx + tw_) if pixel(tcv, x, y) == color(255, 255, 255)[:3])
+    check("theme: t1mux draws the text image in the text colour", lit > 20, lit)
+    write("themed.json", {"match": "org.themed", "widgets": [{"type": "button", "text": "GO", "run": "true"}]})
+    themes.save(tpath, {"font": fam[0], "radius": 6})
+    e.deck.reload()
+    e.tick()
+    e.deck.focus("org.themed")
+    e.tick()
+    check("theme: the deck draws with the theme file next to the layouts", e.log and e.log[-1][-1][-1].get("text_img") if e.log[-1][0] == "update" else e.log[-1][2][-1].get("text_img"), e.log[-1])
+    os.unlink(os.path.join(LAYOUTS, "themed.json"))
+else:
+    print("SKIP  theme: no system fonts or no PangoCairo; text images not tested")
+os.unlink(tpath)
+e.deck.reload()
+e.tick()
 
 # ------------------------------------------------------------------ end to end against t1mux and the fake hardware
 HW, APP, MARK, DUMMY = (os.path.join(tmp, n) for n in ("hw.sock", "app.sock", "builtin.pid", "builtin.sh"))

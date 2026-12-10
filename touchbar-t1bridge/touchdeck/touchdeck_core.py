@@ -159,12 +159,13 @@ def is_live(widgets, trail=()):
     return any("source" in w for w in row)
 
 
-def build(widgets, trail=(), resolve_icon=None, read=None):
+def build(widgets, trail=(), resolve_icon=None, read=None, text_image=None):
     """t1mux widgets and {id: action} for the current row. trail is the list of folders opened, outermost first.
     resolve_icon(spec, style) turns a widget's "icon" (a theme name or an image path) into a PNG path for t1mux;
     without it, or when it returns None, the widget is drawn without an icon.
     read(source) gives a touchdeck_sources.Reading (or None) for a widget with a "source"; its percentage becomes the bar or
     slider value and {value} and {raw} in the text are filled in.
+    text_image(text) gives the PNG of that text in the theme's font (touchdeck_theme.text_image), or None for the pixel font.
     Actions: ("run", argv), ("slider", argv), ("source", source) for a slider that sets a built-in, ("folder", widgets), ("up",)."""
     row = widgets
     for folder in trail:
@@ -200,5 +201,10 @@ def build(widgets, trail=(), resolve_icon=None, read=None):
             elif item["type"] == "slider" and "source" in w and sources.can_write(w["source"]):
                 actions[ident] = ("source", w["source"])
         out.append(item)
+    if text_image:
+        for item in out:
+            png = text_image(item["text"]) if item.get("text") else None
+            if png:
+                item["text_img"] = png
     normalize_layout(out)                 # raises ValueError if a row is too long or a value is out of range
     return out, actions

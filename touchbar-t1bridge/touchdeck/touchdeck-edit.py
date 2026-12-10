@@ -28,8 +28,9 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk   # noqa: E402
 import touchdeck_core as core                      # noqa: E402
 import touchdeck_icons                             # noqa: E402
 import touchdeck_sources as tsrc                   # noqa: E402
+import touchdeck_theme as themes                   # noqa: E402
 from t1mux_client import TouchbarClient            # noqa: E402
-from t1mux import COLORS, draw, normalize_layout, place   # noqa: E402
+from t1mux import COLORS, THEME_COLORS, draw, normalize_layout, normalize_theme, place   # noqa: E402
 from t1proto import KEYCODES, Canvas               # noqa: E402
 
 COLOR_NAMES = ["(none)"] + sorted(COLORS)
@@ -96,8 +97,14 @@ class Editor(Gtk.ApplicationWindow):
         self.save_timer = None
         self.dirty = False                # edits not yet written to disk
         self.sources = tsrc.Sources(sync=True)
+        try:
+            self.theme = themes.load(themes.theme_path(self.dir))
+        except (OSError, ValueError):
+            self.theme = dict(themes.DEFAULT)
+        self.theme_timer = None
         self.client, self.held, self.watch = None, False, None     # our hold on the real Touch Bar
-        self.connect("close-request", lambda *_: self.release_bar() or False)
+        self.connect("close-request", lambda *_: (self.flush_save(), self.theme_timer and (GLib.source_remove(self.theme_timer), self.save_theme()),
+                                                   self.release_bar()) and False)
         GLib.timeout_add_seconds(1, self.tick)
         self.build_ui()
         self.load_all()
@@ -118,6 +125,9 @@ class Editor(Gtk.ApplicationWindow):
         new = Gtk.Button(label="New app layout…")
         new.connect("clicked", lambda *_: self.new_layout())
         left.append(new)
+        look = Gtk.Button(label="Theme: font, corners, colours…")
+        look.connect("clicked", lambda *_: self.open_theme())
+        left.append(look)
         delete = Gtk.Button(label="Delete layout")
         delete.connect("clicked", lambda *_: self.delete_layout())
         left.append(delete)
@@ -641,14 +651,16 @@ class Editor(Gtk.ApplicationWindow):
             return
         try:
             widgets, _ = core.build(self.obj["widgets"], [w["folder"] for w in self.trail], touchdeck_icons.resolve,
-                                    lambda s: self.sources.read(s, preview=True))
+                                    lambda s: self.sources.read(s, preview=True),
+                                    lambda text: themes.text_image(self.theme, text))
             layout = normalize_layout(widgets)
         except (ValueError, KeyError, TypeError) as e:
             self.set_status("Cannot draw this yet: %s" % e, error=True)
             return
-        self.show_on_bar(widgets)
+        look = themes.protocol(self.theme)
+        self.show_on_bar(widgets, look)
         canvas = Canvas(2170, 60)
-        draw(canvas, layout, set())
+        draw(canvas, layout, set(), normalize_theme(look))
         right = max([x + w for _i, (x, _y, w, _h) in place(layout, 60)] + [600]) + 24
         px = canvas.px
         rgb = bytearray(right * 60 * 3)
@@ -661,6 +673,123 @@ class Editor(Gtk.ApplicationWindow):
         pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(rgb)), GdkPixbuf.Colorspace.RGB, False, 8, right, 60, right * 3)
         self.preview.set_paintable(Gdk.Texture.new_for_pixbuf(pb))
 
+    # ---------------------------------------------------------------- theme
+    def open_theme(self):
+        """The look shared by all layouts. Everything here saves as it changes and shows on the Touch Bar at once."""
+        win = Gtk.Window(title="TouchDeck theme", transient_for=self, default_width=480, default_height=640)
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8, margin_top=14, margin_bottom=14, margin_start=14, margin_end=14)
+        win.set_child(Gtk.ScrolledWindow(child=grid))
+        families = ["Pixel (built-in)"] + themes.fonts()
+        t = self.theme
+        busy = {"loading": True}
+        font = Gtk.DropDown.new_from_strings(families)
+        font.set_enable_search(True)
+        font.set_selected(families.index(t["font"]) if t["font"] in families else 0)
+        size = Gtk.SpinButton.new_with_range(10, 40, 1)
+        size.set_value(t["font_size"])
+        bold = Gtk.CheckButton(label="Bold", active=t["bold"])
+        upper = Gtk.CheckButton(label="Capital letters", active=t["uppercase"])
+        radius = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 30, 1)
+        radius.set_value(t["radius"])
+        radius.set_hexpand(True)
+        radius.set_draw_value(True)
+        note = Gtk.Label(xalign=0, wrap=True, css_classes=["dim-label"], max_width_chars=44)
+        if not themes.fonts():
+            note.set_text("System fonts need python3-gobject with Pango and pycairo; only the pixel font is available.")
+        else:
+            note.set_text("Fonts other than Pixel are drawn as images, so sliders show their text without the number.")
+        rows = [("Font", font), ("Size (px)", size), ("", bold), ("", upper), ("Rounded corners", radius), ("", note)]
+        for r, (label, w) in enumerate(rows):
+            grid.attach(Gtk.Label(label=label, xalign=0), 0, r, 1, 1)
+            grid.attach(w, 1, r, 2, 1)
+        r = len(rows)
+        grid.attach(Gtk.Label(label="Default colours (for widgets with no colour of their own)", xalign=0, css_classes=["heading"], margin_top=10), 0, r, 3, 1)
+        pickers = {}
+
+        def hexof(rgba):
+            return "#%02x%02x%02x" % tuple(round(max(0, min(1, v)) * 255) for v in (rgba.red, rgba.green, rgba.blue))
+
+        def rgba_of(rgb):
+            c = Gdk.RGBA()
+            c.red, c.green, c.blue, c.alpha = rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, 1
+            return c
+
+        names = {"button": "Button", "border": "Outline", "bar_fill": "Bar and slider fill", "bar_track": "Bar and slider empty part",
+                 "text": "Text", "label_text": "Label text", "pressed": "Pressed button", "pressed_text": "Pressed text",
+                 "background": "Background"}
+        current = normalize_theme({"colors": t["colors"], "palette": t["palette"]})
+        for key, label in names.items():
+            r += 1
+            b = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), rgba=rgba_of(current["colors"][key]))
+            b.connect("notify::rgba", lambda *_: changed())
+            grid.attach(Gtk.Label(label=label, xalign=0), 0, r, 1, 1)
+            grid.attach(b, 1, r, 1, 1)
+            pickers[("colors", key)] = b
+        r += 1
+        grid.attach(Gtk.Label(label="Named colours (what “blue”, “red” and so on look like)", xalign=0, css_classes=["heading"], margin_top=10), 0, r, 3, 1)
+        for key in sorted(COLORS):
+            r += 1
+            b = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False), rgba=rgba_of(current["palette"].get(key, COLORS[key])))
+            b.connect("notify::rgba", lambda *_: changed())
+            grid.attach(Gtk.Label(label=key.capitalize(), xalign=0), 0, r, 1, 1)
+            grid.attach(b, 1, r, 1, 1)
+            pickers[("palette", key)] = b
+        r += 1
+        reset = Gtk.Button(label="Reset to the default theme", margin_top=10)
+        grid.attach(reset, 0, r, 3, 1)
+
+        def changed():
+            if busy["loading"]:
+                return
+            theme = {"font": families[font.get_selected()] if font.get_selected() else themes.PIXEL,
+                     "font_size": int(size.get_value()), "bold": bold.get_active(), "uppercase": upper.get_active(),
+                     "radius": int(radius.get_value()), "colors": {}, "palette": {}}
+            for (group, key), b in pickers.items():
+                value = hexof(b.get_rgba())
+                default = THEME_COLORS[key] if group == "colors" else COLORS[key]
+                if value != "#%02x%02x%02x" % tuple(default):          # only what differs from the built-in look is stored
+                    theme[group][key] = value
+            self.set_theme(theme)
+
+        def do_reset(*_):
+            busy["loading"] = True
+            font.set_selected(0)
+            size.set_value(themes.DEFAULT["font_size"])
+            bold.set_active(False)
+            upper.set_active(True)
+            radius.set_value(0)
+            for (group, key), b in pickers.items():
+                b.set_rgba(rgba_of(THEME_COLORS[key] if group == "colors" else COLORS[key]))
+            busy["loading"] = False
+            changed()
+
+        font.connect("notify::selected", lambda *_: changed())
+        for w in (size, radius):
+            w.connect("value-changed", lambda *_: changed())
+        for w in (bold, upper):
+            w.connect("toggled", lambda *_: changed())
+        reset.connect("clicked", do_reset)
+        busy["loading"] = False
+        win.present()
+
+    def set_theme(self, theme):
+        """Use and save a new theme (the file write waits a moment so dragging a slider is not slow)."""
+        try:
+            self.theme = themes.check(theme)
+        except ValueError as e:
+            self.set_status("Theme not applied: %s" % e, error=True)
+            return
+        self.refresh_preview()
+        if self.theme_timer:
+            GLib.source_remove(self.theme_timer)
+        self.theme_timer = GLib.timeout_add(500, self.save_theme)
+
+    def save_theme(self):
+        self.theme_timer = None
+        themes.save(themes.theme_path(self.dir), self.theme)
+        self.set_status("Theme saved.")
+        return False
+
     # ---------------------------------------------------------------- the real Touch Bar
     def tick(self):
         """Once a second: keep the live numbers moving in the preview and on the Touch Bar."""
@@ -668,7 +797,7 @@ class Editor(Gtk.ApplicationWindow):
             self.refresh_preview()
         return True
 
-    def show_on_bar(self, widgets):
+    def show_on_bar(self, widgets, look=None):
         """Show the layout being edited on the Touch Bar itself, if t1mux is running. Taps on it do nothing here."""
         try:
             if self.client is None:
@@ -676,9 +805,9 @@ class Editor(Gtk.ApplicationWindow):
                 self.held = False
                 self.watch = GLib.io_add_watch(self.client.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.on_bar_event)
             if self.held:
-                self.client.update(widgets)
+                self.client.update(widgets, look)
             else:
-                self.client.acquire("TouchDeck editor", widgets)
+                self.client.acquire("TouchDeck editor", widgets, look)
                 self.held = True
         except OSError:
             self.drop_bar()

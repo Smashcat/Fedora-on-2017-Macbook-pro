@@ -156,6 +156,24 @@ Icons need `python3-gobject`; without it buttons show their text only. A layout 
 app window has focus (you clicked the desktop or a panel), which suits a row of quick-launch buttons; see
 `examples/desktop.json`. It replaces the normal Touch Bar controls while it is showing, so add what you still want.
 
+### Theme: font, rounded corners, default colours
+
+**Theme: font, corners, colours…** in the editor changes the look of every layout at once, and you see it on the Touch
+Bar as you drag. It is saved in `~/.config/touchdeck/theme.json` (next to the `layouts` folder), which you can also edit
+by hand; see [touchdeck_theme.py](touchdeck/touchdeck_theme.py) for every setting:
+
+    {"font": "Cantarell", "font_size": 26, "bold": true, "radius": 14,
+     "colors": {"button": "#2a3a5a", "bar_fill": "#e07020"}, "palette": {"blue": "#3050e0"}}
+
+- **Font:** any installed font family, or `pixel` for the built-in blocky font (the default). System fonts are drawn by
+  TouchDeck into small images that t1mux paints, so they need `python3-gobject` with Pango and `pycairo`. Without them the
+  pixel font is used. Text in a system font can use lower case and non-Latin characters; sliders then show their text
+  without the number. The BACK button always stays in the pixel font.
+- **Rounded corners:** 0 (square) to 30 pixels. Edges are not anti-aliased.
+- **Colours:** `colors` sets the defaults for widgets with no colour of their own (button, outline, bar fill, bar empty
+  part, text, label text, pressed button and its text, background). `palette` changes what the named colours (`blue`,
+  `red`, …) look like.
+
 ### Bars, sliders and labels fed by live numbers
 
 While the editor is open, the layout you are working on is also shown on the real Touch Bar and follows your edits (taps
