@@ -129,12 +129,28 @@ Plasma only for now: the focus feed is a small KWin script that TouchDeck loads 
 (`~/t1mux/t1mux.sh on`), `python3-dbus` and `python3-gobject`.
 
     cp t1mux/*.py t1mux/t1mux.sh ~/t1mux/                    # icons need the newer t1mux, so copy it again
-    cp touchdeck/*.py touchdeck/touchdeck-focus.js ~/t1mux/
+    cp touchdeck/*.py touchdeck/touchdeck-focus.js touchdeck/touchdeck-set ~/t1mux/
     ~/t1mux/t1mux.sh on                                         # restarts the Touch Bar renderer with the new t1mux
     mkdir -p ~/.config/touchdeck/layouts ~/.config/systemd/user
     cp touchdeck/examples/*.json ~/.config/touchdeck/layouts/     # optional, to try it
     cp touchdeck/touchdeck.service ~/.config/systemd/user/
     systemctl --user enable --now touchdeck.service
+
+### Starting and stopping TouchDeck
+
+TouchDeck runs as a user service. `enable --now` above starts it and makes it start at every login.
+
+    systemctl --user status touchdeck.service      # is it running? (also shows its latest messages)
+    systemctl --user stop touchdeck.service        # stop it now: the normal Touch Bar controls come straight back
+    systemctl --user start touchdeck.service       # start it again
+    systemctl --user restart touchdeck.service     # after updating its files
+    systemctl --user disable --now touchdeck.service   # stop it and do not start it at login
+    journalctl --user -u touchdeck.service -e      # its log: layouts that were skipped and why, t1mux problems
+
+Stopping TouchDeck only stops the layouts; your layout files, theme and the editor are untouched, and t1mux keeps running.
+To go back to the stock Touch Bar completely, also run `~/t1mux/t1mux.sh off`. Layout and theme files are re-read within
+a couple of seconds of saving, so you rarely need to restart it. To remove TouchDeck, disable it as above and delete
+`~/.config/systemd/user/touchdeck.service`, `~/.config/touchdeck` and its files in `~/t1mux`.
 
 Then make layouts without editing files by hand:
 
