@@ -716,7 +716,7 @@ class Editor(Gtk.ApplicationWindow):
 
         names = {"button": "Button", "border": "Outline", "bar_fill": "Bar and slider fill", "bar_track": "Bar and slider empty part",
                  "text": "Text", "label_text": "Label text", "pressed": "Pressed button", "pressed_text": "Pressed text",
-                 "background": "Background"}
+                 "background": "Background", "back": "BACK button", "back_text": "BACK button text"}
         current = normalize_theme({"colors": t["colors"], "palette": t["palette"]})
         for key, label in names.items():
             r += 1

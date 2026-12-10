@@ -168,10 +168,10 @@ by hand; see [touchdeck_theme.py](touchdeck/touchdeck_theme.py) for every settin
 - **Font:** any installed font family, or `pixel` for the built-in blocky font (the default). System fonts are drawn by
   TouchDeck into small images that t1mux paints, so they need `python3-gobject` with Pango and `pycairo`. Without them the
   pixel font is used. Text in a system font can use lower case and non-Latin characters; sliders then show their text
-  without the number. The BACK button follows the font too (its colours do not change, so it stays easy to find).
+  without the number. The BACK button follows the whole theme: font, rounding and its own two colours.
 - **Rounded corners:** 0 (square) to 30 pixels. Edges are not anti-aliased.
 - **Colours:** `colors` sets the defaults for widgets with no colour of their own (button, outline, bar fill, bar empty
-  part, text, label text, pressed button and its text, background). `palette` changes what the named colours (`blue`,
+  part, text, label text, pressed button and its text, background, BACK button and its text). `palette` changes what the named colours (`blue`,
   `red`, …) look like.
 
 ### Bars, sliders and labels fed by live numbers

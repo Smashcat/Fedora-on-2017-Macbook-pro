@@ -20,7 +20,7 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                {"type":"label","text":TEXT,"color":NAME,"w":PX}
                {"type":"slider","id":ID,"value":0-100,"text":TEXT,"color":NAME,"w":PX}
   theme       acquire and update may carry "theme":{"radius":0-30, "colors":{NAME:"#rrggbb"}, "palette":{COLOR NAME:"#rrggbb"}}, "back_img":PATH
-               NAME is one of: button border bar_fill bar_track text label_text pressed pressed_text background
+               NAME is one of: button border bar_fill bar_track text label_text pressed pressed_text background back back_text
   text images any widget may add "text_img":PATH, an 8-bit RGBA PNG up to 1500x56 (TouchDeck renders text in a system font);
                only its alpha is used, drawn in the widget's text colour in place of the built-in pixel font
   icons       a button, key or label may add "icon":PATH, an 8-bit RGBA PNG up to 128x128 (TouchDeck makes these);
@@ -87,7 +87,7 @@ def icon_of(widget):
 TEXT_MAX_W, TEXT_MAX_H = 1500, 56
 THEME_COLORS = {"button": (34, 34, 40), "border": (90, 90, 105), "bar_fill": (70, 90, 230), "bar_track": (34, 34, 40),
                 "text": (255, 255, 255), "label_text": (210, 210, 220), "pressed": (235, 235, 235), "pressed_text": (0, 0, 0),
-                "background": (0, 0, 0)}
+                "background": (0, 0, 0), "back": (90, 90, 105), "back_text": (255, 255, 255)}
 DEFAULT_THEME = {"radius": 0, "colors": dict(THEME_COLORS), "palette": {}, "back_img": None}
 
 
@@ -235,12 +235,15 @@ def draw(canvas, layout, pressed, theme=None):
     named = dict(COLORS, **th["palette"])
     canvas.rect(0, 0, canvas.w, canvas.h, color(*c["background"]))
     ty = (canvas.h - 28) // 2
-    canvas.rect(0, 0, SYS_W, canvas.h, GRID)
+    if r:
+        canvas.rrect(2, 4, SYS_W - 4, canvas.h - 8, r, color(*c["back"]))        # BACK is rounded like the widgets
+    else:
+        canvas.rect(0, 0, SYS_W, canvas.h, color(*c["back"]))
     back = text_img_of({"text": "BACK", "text_img": th.get("back_img")})      # BACK in the theme's font, if it has one
     if back:
-        canvas.blit((SYS_W - back[0]) // 2, (canvas.h - back[1]) // 2, back, tint=(255, 255, 255))
+        canvas.blit((SYS_W - back[0]) // 2, (canvas.h - back[1]) // 2, back, tint=c["back_text"])
     else:
-        canvas.text((SYS_W - Canvas.text_width("BACK", 4)) // 2, ty, "BACK", 4, WHITE)
+        canvas.text((SYS_W - Canvas.text_width("BACK", 4)) // 2, ty, "BACK", 4, color(*c["back_text"]))
     for i, (x, y, w, h) in place(layout, canvas.h):
         wd = layout[i]
         base = color(*named[wd["color"]]) if wd["color"] else color(*c["button"])
