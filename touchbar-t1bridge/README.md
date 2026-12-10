@@ -136,6 +136,14 @@ Plasma only for now: the focus feed is a small KWin script that TouchDeck loads 
     cp touchdeck/touchdeck.service ~/.config/systemd/user/
     systemctl --user enable --now touchdeck.service
 
+Then make layouts without editing files by hand:
+
+    python3 ~/t1mux/touchdeck-edit.py
+
+(To get a menu entry, copy `touchdeck/touchdeck-edit.desktop` to `~/.local/share/applications/` and replace `HOME_PLACEHOLDER` with your home folder.)
+
+The editor needs GTK 4 (`python3-gobject`). Choose **New app layout…**, then click the window of the app you want; add buttons, sliders, keys and labels, give them text, colours and icons, and watch the preview. Changes are saved as you make them and TouchDeck shows them within a couple of seconds. **Pick window…** re-targets a layout to a different app. The window picker is KDE Plasma's; on other desktops type the window class into the App box.
+
 A layout is one JSON file in `~/.config/touchdeck/layouts/`, picked up within a couple of seconds of saving. The format
 is described at the top of [touchdeck_core.py](touchdeck/touchdeck_core.py). Buttons run a command, open a row of
 more buttons, or (for Esc and F1 to F12) tap the key; sliders run a command with their value. To find the class name of
@@ -148,6 +156,6 @@ Icons need `python3-gobject`; without it buttons show their text only. A layout 
 app window has focus (you clicked the desktop or a panel), which suits a row of quick-launch buttons; see
 `examples/desktop.json`. It replaces the normal Touch Bar controls while it is showing, so add what you still want.
 
-Not done yet: a window for editing layouts, and other keyboard shortcuts as button actions (the
+Not done yet: other keyboard shortcuts as button actions (the
 Touch Bar can only send Esc and F1 to F12 itself; anything else needs a separate virtual keyboard). GNOME has no
 focus feed yet. `python3 touchdeck/touchdeck-test.py` tests it without the hardware.

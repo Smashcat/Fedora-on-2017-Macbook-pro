@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=TouchDeck Layouts
+Comment=Make Touch Bar layouts for your apps
+Exec=python3 HOME_PLACEHOLDER/t1mux/touchdeck-edit.py
+Icon=input-keyboard
+Categories=Settings;
