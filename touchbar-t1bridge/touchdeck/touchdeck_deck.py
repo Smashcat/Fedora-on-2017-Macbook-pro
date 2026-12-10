@@ -31,7 +31,7 @@ class Deck:
         self.held = False            # we hold the Touch Bar (acquired and not yet released or dismissed)
         self.window = ("", "", "")   # focused window: class, name, title
         self.started = False         # the first focus report is always acted on
-        self.dismissed = None        # (class, name) of the window whose layout the user dismissed with BACK
+        self.dismissed = None        # file of the layout the user hid with BACK
         self.layout = None
         self.trail = []              # folders opened, outermost first
         self.actions = {}
@@ -61,8 +61,6 @@ class Deck:
         if new == self.window and self.started:
             return
         self.started = True
-        if new[:2] != self.window[:2]:
-            self.dismissed = None
         self.window = new
         self.request_refresh()
 
@@ -74,7 +72,12 @@ class Deck:
     def refresh(self):
         self.due = False
         cls, name, caption = self.window
-        found = None if (cls, name) == self.dismissed else core.find(self.layouts, cls, name, caption)
+        found = core.find(self.layouts, cls, name, caption)
+        if self.dismissed is not None:
+            if found is not None and found.path == self.dismissed:
+                found = None                      # hidden with BACK: stays hidden until focus goes somewhere else
+            else:
+                self.dismissed = None
         if found is not self.layout:
             self.layout, self.trail = found, []
         if found is None:
@@ -162,7 +165,8 @@ class Deck:
         kind, ident = ev.get("event"), ev.get("id")
         if kind == "dismissed":
             self.held = False
-            self.dismissed = self.window[:2]
+            if self.layout:
+                self.dismissed = self.layout.path
         elif kind == "resumed" and self.layout:
             self.draw(force=True)
         elif kind == "press":
