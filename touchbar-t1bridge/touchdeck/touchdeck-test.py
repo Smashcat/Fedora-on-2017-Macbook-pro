@@ -408,7 +408,8 @@ tpath = os.path.join(tmp, "theme.json")
 themes.save(tpath, {"radius": 9, "colors": {"button": "#102030"}, "font": "Test Sans"})
 check("theme: saves and loads", themes.load(tpath)["radius"] == 9 and themes.load(tpath)["colors"] == {"button": "#102030"})
 check("theme: a missing file is the default", themes.load(os.path.join(tmp, "none.json")) == themes.DEFAULT)
-check("theme: rounding and colours are what t1mux is sent", themes.protocol(themes.load(tpath)) == {"radius": 9, "colors": {"button": "#102030"}, "palette": {}})
+pr = themes.protocol(themes.load(tpath))
+check("theme: rounding and colours are what t1mux is sent", pr["radius"] == 9 and pr["colors"] == {"button": "#102030"} and pr["palette"] == {})
 try:
     normalize_theme({"radius": 99})
     refused = False
@@ -452,6 +453,12 @@ if fam:
     tx, ty_, tw_, _th = dict(place(normalize_layout(tw), 60))[0]
     lit = sum(1 for y in range(10, 50) for x in range(tx, tx + tw_) if pixel(tcv, x, y) == color(255, 255, 255)[:3])
     check("theme: t1mux draws the text image in the text colour", lit > 20, lit)
+    bk = themes.protocol(th)
+    check("theme: BACK follows the font", bk and bk.get("back_img") and themes.protocol(themes.DEFAULT) is None, bk)
+    bcv, pcv = Canvas(2170, 60), Canvas(2170, 60)
+    draw(bcv, [], set(), normalize_theme(bk))
+    draw(pcv, [], set())
+    check("theme: t1mux draws BACK from the image, not the pixel font", [pixel(bcv, x, y) for y in range(60) for x in range(110)] != [pixel(pcv, x, y) for y in range(60) for x in range(110)] and normalize_theme(bk)["back_img"] == bk["back_img"])
     write("themed.json", {"match": "org.themed", "widgets": [{"type": "button", "text": "GO", "run": "true"}]})
     themes.save(tpath, {"font": fam[0], "radius": 6})
     e.deck.reload()

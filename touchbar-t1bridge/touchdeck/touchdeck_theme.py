@@ -90,9 +90,13 @@ def save(path, theme):
 
 def protocol(theme):
     """What t1mux is sent: rounding and colours, or None when they are all default."""
-    if not (theme["radius"] or theme["colors"] or theme["palette"]):
+    back = text_image(theme, "BACK")                        # the BACK button follows the font too
+    if not (theme["radius"] or theme["colors"] or theme["palette"] or back):
         return None
-    return {"radius": theme["radius"], "colors": theme["colors"], "palette": theme["palette"]}
+    out = {"radius": theme["radius"], "colors": theme["colors"], "palette": theme["palette"]}
+    if back:
+        out["back_img"] = back
+    return out
 
 
 def fonts():

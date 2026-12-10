@@ -19,7 +19,7 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                {"type":"button","id":ID,"text":TEXT,"color":NAME,"w":PX}
                {"type":"label","text":TEXT,"color":NAME,"w":PX}
                {"type":"slider","id":ID,"value":0-100,"text":TEXT,"color":NAME,"w":PX}
-  theme       acquire and update may carry "theme":{"radius":0-30, "colors":{NAME:"#rrggbb"}, "palette":{COLOR NAME:"#rrggbb"}}
+  theme       acquire and update may carry "theme":{"radius":0-30, "colors":{NAME:"#rrggbb"}, "palette":{COLOR NAME:"#rrggbb"}}, "back_img":PATH
                NAME is one of: button border bar_fill bar_track text label_text pressed pressed_text background
   text images any widget may add "text_img":PATH, an 8-bit RGBA PNG up to 1500x56 (TouchDeck renders text in a system font);
                only its alpha is used, drawn in the widget's text colour in place of the built-in pixel font
@@ -88,7 +88,7 @@ TEXT_MAX_W, TEXT_MAX_H = 1500, 56
 THEME_COLORS = {"button": (34, 34, 40), "border": (90, 90, 105), "bar_fill": (70, 90, 230), "bar_track": (34, 34, 40),
                 "text": (255, 255, 255), "label_text": (210, 210, 220), "pressed": (235, 235, 235), "pressed_text": (0, 0, 0),
                 "background": (0, 0, 0)}
-DEFAULT_THEME = {"radius": 0, "colors": dict(THEME_COLORS), "palette": {}}
+DEFAULT_THEME = {"radius": 0, "colors": dict(THEME_COLORS), "palette": {}, "back_img": None}
 
 
 def _rgb(v, what):
@@ -115,7 +115,10 @@ def normalize_theme(obj):
         if k not in COLORS:
             raise ValueError("palette colour must be one of: " + ", ".join(sorted(COLORS)))
         palette[k] = _rgb(v, "palette colour " + k)
-    return {"radius": _int(obj.get("radius", 0), 0, 30, "radius"), "colors": colors, "palette": palette}
+    back = obj.get("back_img")
+    if back is not None and (not isinstance(back, str) or not 1 <= len(back) <= 300):
+        raise ValueError("back_img must be a PNG file path")
+    return {"radius": _int(obj.get("radius", 0), 0, 30, "radius"), "colors": colors, "palette": palette, "back_img": back}
 
 
 def text_img_of(widget):
@@ -233,7 +236,11 @@ def draw(canvas, layout, pressed, theme=None):
     canvas.rect(0, 0, canvas.w, canvas.h, color(*c["background"]))
     ty = (canvas.h - 28) // 2
     canvas.rect(0, 0, SYS_W, canvas.h, GRID)
-    canvas.text((SYS_W - Canvas.text_width("BACK", 4)) // 2, ty, "BACK", 4, WHITE)
+    back = text_img_of({"text": "BACK", "text_img": th.get("back_img")})      # BACK in the theme's font, if it has one
+    if back:
+        canvas.blit((SYS_W - back[0]) // 2, (canvas.h - back[1]) // 2, back, tint=(255, 255, 255))
+    else:
+        canvas.text((SYS_W - Canvas.text_width("BACK", 4)) // 2, ty, "BACK", 4, WHITE)
     for i, (x, y, w, h) in place(layout, canvas.h):
         wd = layout[i]
         base = color(*named[wd["color"]]) if wd["color"] else color(*c["button"])
