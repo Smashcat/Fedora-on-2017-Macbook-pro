@@ -88,7 +88,7 @@ inner, inner_actions = core.build(GOOD["widgets"], [GOOD["widgets"][2]["folder"]
 check("core: a folder gets an up button first", inner[0]["id"] == "up" and inner_actions["up"] == ("up",) and inner[1]["text"] == "DEEP", inner)
 
 ex, ex_errors = core.load_dir(os.path.join(HERE, "examples"))
-check("core: the example layouts load without problems", len(ex) == 4 and not ex_errors, ex_errors)
+check("core: the example layouts load without problems", len(ex) == 9 and not ex_errors, ex_errors)
 
 # ------------------------------------------------------------------ icons
 if touchdeck_icons.GdkPixbuf is None:

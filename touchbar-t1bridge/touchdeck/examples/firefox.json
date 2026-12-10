@@ -1,0 +1,13 @@
+{
+  "name": "Firefox",
+  "match": ["firefox", "org.mozilla.firefox", "navigator"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "key", "key": "f5", "text": "", "icon": "view-refresh"},
+    {"type": "key", "key": "f3", "text": "", "icon": "edit-find"},
+    {"type": "key", "key": "f11", "text": "", "icon": "view-fullscreen"},
+    {"type": "key", "key": "f12", "text": "DEV", "color": "gray"},
+    {"type": "slider", "text": "", "source": "media_position", "w": 360, "color": "blue"},
+    {"type": "slider", "text": "VOL", "source": "volume", "w": 240}
+  ]
+}

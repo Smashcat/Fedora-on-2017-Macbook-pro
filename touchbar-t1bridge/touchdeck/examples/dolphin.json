@@ -1,0 +1,16 @@
+{
+  "name": "Dolphin",
+  "match": ["org.kde.dolphin", "dolphin"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "key", "key": "f2", "text": "RENAME", "color": "gray"},
+    {"type": "key", "key": "f3", "text": "SPLIT", "color": "gray"},
+    {"type": "key", "key": "f4", "text": "", "icon": "utilities-terminal"},
+    {"type": "key", "key": "f5", "text": "", "icon": "view-refresh"},
+    {"type": "button", "text": "NEW", "color": "green", "folder": [
+      {"type": "button", "text": "WINDOW", "run": "dolphin --new-window"},
+      {"type": "button", "text": "HOME", "run": "dolphin --new-window ~"},
+      {"type": "button", "text": "DOWNLOADS", "run": "dolphin --new-window ~/Downloads"}
+    ]}
+  ]
+}

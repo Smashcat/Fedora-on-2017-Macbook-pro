@@ -1,0 +1,15 @@
+{
+  "name": "Spotify",
+  "match": ["spotify"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "button", "text": "", "icon": "media-skip-backward",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.spotify", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.Previous"]},
+    {"type": "button", "text": "", "icon": "media-playback-start", "color": "green",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.spotify", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.PlayPause"]},
+    {"type": "button", "text": "", "icon": "media-skip-forward",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.spotify", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.Next"]},
+    {"type": "slider", "text": "", "source": "media_position", "w": 420, "color": "green"},
+    {"type": "slider", "text": "VOL", "source": "volume", "w": 240}
+  ]
+}

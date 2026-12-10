@@ -156,6 +156,15 @@ Icons need `python3-gobject`; without it buttons show their text only. A layout 
 app window has focus (you clicked the desktop or a panel), which suits a row of quick-launch buttons; see
 `examples/desktop.json`. It replaces the normal Touch Bar controls while it is showing, so add what you still want.
 
+### Example layouts
+
+[touchdeck/examples](touchdeck/examples) has ready-made layouts to copy into `~/.config/touchdeck/layouts/` and change in
+the editor: `desktop` (quick-launch row), `konsole`, `vlc`, `monitor` (CPU, memory, network, volume and brightness),
+`firefox` (reload, find, full screen, developer tools, a track scrubber and volume), `dolphin` (rename, split, terminal
+panel, refresh, new windows), `impress` (LibreOffice slide show), `spotify` (previous, play, next, scrubber, volume) and
+`controls` (volume, microphone, screen and keyboard brightness, battery, for System Settings). Keys such as F5 are real
+key taps, so they do whatever the app does with that key. Check what a window is called with the `Status` command above.
+
 ### Theme: font, rounded corners, default colours
 
 **Theme: font, corners, colours…** in the editor changes the look of every layout at once, and you see it on the Touch

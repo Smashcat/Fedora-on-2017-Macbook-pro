@@ -1,0 +1,11 @@
+{
+  "name": "LibreOffice Impress",
+  "match": ["libreoffice-impress", "soffice", "libreoffice"],
+  "title_contains": "Impress",
+  "widgets": [
+    {"type": "key", "key": "esc", "text": "END SHOW"},
+    {"type": "key", "key": "f5", "text": "START", "color": "green"},
+    {"type": "key", "key": "f7", "text": "SPELLING", "color": "gray"},
+    {"type": "key", "key": "f11", "text": "STYLES", "color": "gray"}
+  ]
+}

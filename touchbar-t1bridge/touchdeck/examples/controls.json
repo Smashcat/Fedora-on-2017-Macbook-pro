@@ -1,0 +1,12 @@
+{
+  "name": "System settings",
+  "match": ["org.kde.systemsettings", "systemsettings"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "slider", "text": "VOL", "source": "volume", "w": 280},
+    {"type": "slider", "text": "MIC", "source": "mic", "w": 240, "color": "purple"},
+    {"type": "slider", "text": "LIGHT", "source": "brightness", "w": 280, "color": "yellow"},
+    {"type": "slider", "text": "KEYS", "source": "kbd_backlight", "w": 260, "color": "orange"},
+    {"type": "bar", "text": "BAT {value}%", "source": "battery", "w": 240, "color": "green"}
+  ]
+}
