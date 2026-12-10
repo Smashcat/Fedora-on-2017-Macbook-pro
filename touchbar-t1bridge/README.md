@@ -45,7 +45,11 @@ Back up first. T1Bridge's own README warns about the T1's recovery state and App
        bash build.sh
 
    It fetches T1Bridge v0.1.12 (checked against its commit hash), v4l2loopback v0.15.4 and acpi_call v1.2.2 (checked
-   against the commit I read), and applies [uvc-buffer.patch](uvc-buffer.patch).
+   against the commit I read), and applies [uvc-buffer.patch](uvc-buffer.patch) to the camera driver and
+   [t1-idle-poll.patch](t1-idle-poll.patch) to the stock Touch Bar renderer. The stock renderer checks its socket
+   every 5 ms even when nothing is happening; the patch makes it check every 40 ms once the bar has been quiet for a
+   second. On a MacBookPro14,3 that cut its wakeups from about 190 to 25 a second and about 0.4 W from the idle
+   battery draw while the stock bar is showing (a TouchDeck layout never ran the stock renderer).
 
 3. Install (this does not change the default boot):
 

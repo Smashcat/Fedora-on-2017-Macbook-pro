@@ -36,6 +36,9 @@ echo "== Touch Bar programs (t1-touchbar-hw, t1-touchbar)"
 # The upstream workspace pulls in crates from crates.io for parts we do not need. These three crates use none,
 # so build them in a trimmed workspace.
 cd t1bridge
+# The stock renderer polls its socket every 5 ms forever (about 200 wakeups a second, ~0.4-0.7 W on this laptop
+# while the stock bar is showing). t1-idle-poll.patch makes it poll every 40 ms once the bar has been quiet for 1 s.
+patch -p1 --no-backup-if-mismatch < "$HERE/t1-idle-poll.patch" >/dev/null || die "the idle-poll patch no longer applies"
 cat > Cargo.toml <<'TOML'
 [workspace]
 resolver = "3"

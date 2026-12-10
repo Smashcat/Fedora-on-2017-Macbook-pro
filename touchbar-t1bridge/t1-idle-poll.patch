@@ -1,0 +1,43 @@
+diff --git a/crates/t1-touchbar/src/builtin_renderer.rs b/crates/t1-touchbar/src/builtin_renderer.rs
+index 90cead9..7a9c47b 100644
+--- a/crates/t1-touchbar/src/builtin_renderer.rs
++++ b/crates/t1-touchbar/src/builtin_renderer.rs
+@@ -33,6 +33,11 @@ const MAX_PENDING_REQUESTS: usize = 64;
+ const SEND_ATTEMPTS: usize = 64;
+ const SEND_RETRY_DELAY: Duration = Duration::from_millis(2);
+ const RECEIVE_RETRY_DELAY: Duration = Duration::from_millis(5);
++/// After `IDLE_AFTER` without a touch or overlay change the main loop polls every `IDLE_RECEIVE_RETRY_DELAY`
++/// instead: a fixed 5 ms poll wakes the CPU about 200 times a second even with the bar untouched, which keeps
++/// a laptop out of its deeper sleep states. The first touch after idle is picked up at most that much later.
++const IDLE_RECEIVE_RETRY_DELAY: Duration = Duration::from_millis(40);
++const IDLE_AFTER: Duration = Duration::from_secs(1);
+ const INITIAL_RECONNECT_DELAY: Duration = Duration::from_millis(50);
+ const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(2);
+ const VOLUME_STEP_PERCENT: u8 = 6;
+@@ -107,6 +112,7 @@ fn run_once(provider: Option<&DesktopProvider>) -> Result<(), BuiltinRendererErr
+     session.register(&connection)?;
+     let overlay_watcher = OverlayWatcher::start();
+     let clock = Instant::now();
++    let mut last_activity = clock.elapsed();
+ 
+     loop {
+         session.advance(clock.elapsed(), &connection, provider)?;
+@@ -115,6 +121,7 @@ fn run_once(provider: Option<&DesktopProvider>) -> Result<(), BuiltinRendererErr
+             session.submit_if_ready(&connection)?;
+         }
+         if let Some(observation) = overlay_watcher.take_latest() {
++            last_activity = clock.elapsed();
+             let overlay = observation.overlay();
+             session.set_overlay(
+                 overlay.map(|overlay| overlay.state),
+@@ -123,7 +130,10 @@ fn run_once(provider: Option<&DesktopProvider>) -> Result<(), BuiltinRendererErr
+             session.submit_if_ready(&connection)?;
+         }
+         if let Some(envelope) = connection.try_receive_service(Some(dimensions))? {
++            last_activity = clock.elapsed();
+             session.handle_with_provider(envelope, &connection, provider)?;
++        } else if clock.elapsed().saturating_sub(last_activity) >= IDLE_AFTER {
++            thread::sleep(IDLE_RECEIVE_RETRY_DELAY);
+         } else {
+             thread::sleep(RECEIVE_RETRY_DELAY);
+         }
