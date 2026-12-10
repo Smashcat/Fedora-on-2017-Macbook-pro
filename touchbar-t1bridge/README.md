@@ -128,11 +128,18 @@ for the window you are in; it returns when you switch back to the app.
 Plasma only for now: the focus feed is a small KWin script that TouchDeck loads itself. Needs t1mux selected
 (`~/t1mux/t1mux.sh on`), `python3-dbus` and `python3-gobject`.
 
-    cp t1mux/*.py t1mux/t1mux.sh ~/t1mux/                    # icons need the newer t1mux, so copy it again
+    bash touchdeck/install.sh --examples
+
+Run it as your normal user (no sudo). It copies t1mux and TouchDeck to `~/t1mux`, selects t1mux as the Touch Bar
+renderer (the Touch Bar restarts for a moment), adds *TouchDeck Layouts* to the application menu, starts the service and
+makes it start at every login, and checks for what it needs. `--examples` also copies the example layouts, never over a
+file of yours; leave it off to start empty. Run it again after pulling updates. `bash touchdeck/uninstall.sh` removes
+it again and keeps your layouts and theme (add `--purge` to delete those too). By hand, the same steps are:
+
+    cp t1mux/*.py t1mux/t1mux.sh ~/t1mux/
     cp touchdeck/*.py touchdeck/touchdeck-focus.js touchdeck/touchdeck-set ~/t1mux/
-    ~/t1mux/t1mux.sh on                                         # restarts the Touch Bar renderer with the new t1mux
+    ~/t1mux/t1mux.sh on
     mkdir -p ~/.config/touchdeck/layouts ~/.config/systemd/user
-    cp touchdeck/examples/*.json ~/.config/touchdeck/layouts/     # optional, to try it
     cp touchdeck/touchdeck.service ~/.config/systemd/user/
     systemctl --user enable --now touchdeck.service
 
@@ -149,14 +156,14 @@ TouchDeck runs as a user service. `enable --now` above starts it and makes it st
 
 Stopping TouchDeck only stops the layouts; your layout files, theme and the editor are untouched, and t1mux keeps running.
 To go back to the stock Touch Bar completely, also run `~/t1mux/t1mux.sh off`. Layout and theme files are re-read within
-a couple of seconds of saving, so you rarely need to restart it. To remove TouchDeck, disable it as above and delete
+a couple of seconds of saving, so you rarely need to restart it. To remove TouchDeck, run `bash touchdeck/uninstall.sh` (see above).  By hand: disable it as above and delete
 `~/.config/systemd/user/touchdeck.service`, `~/.config/touchdeck` and its files in `~/t1mux`.
 
 Then make layouts without editing files by hand:
 
     python3 ~/t1mux/touchdeck-edit.py
 
-(To get a menu entry, copy `touchdeck/touchdeck-edit.desktop` to `~/.local/share/applications/` and replace `HOME_PLACEHOLDER` with your home folder.)
+(The installer adds the menu entry; by hand, copy `touchdeck/touchdeck-edit.desktop` to `~/.local/share/applications/` and replace `HOME_PLACEHOLDER` with your home folder.)
 
 The editor needs GTK 4 (`python3-gobject`). Choose **New app layout…**, then click the window of the app you want; add buttons, sliders, keys and labels, give them text, colours and icons, and watch the preview. Changes are saved as you make them and TouchDeck shows them within a couple of seconds. **Pick window…** re-targets a layout to a different app. The window picker is KDE Plasma's; on other desktops type the window class into the App box.
 

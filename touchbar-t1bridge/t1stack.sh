@@ -249,6 +249,7 @@ do_install() {
   echo "A normal boot is unchanged. Test the new entry once before making it the default:"
   echo "  sudo grub2-reboot $(entry_id "$(uname -r)")   then reboot (one boot only)"
   echo "Make it the default:  sudo t1stack-ctl default on     Put the old stack back:  sudo t1stack-ctl default off"
+  echo "Then, as your normal user (no sudo), add the optional Touch Bar layouts app:  bash touchdeck/install.sh --examples"
 }
 
 do_default() {
