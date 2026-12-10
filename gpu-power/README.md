@@ -32,7 +32,7 @@ sudo systemctl enable amd-dgpu-off.service
 Install the switch script too, then choose Intel and power off completely (not a reboot):
 
 ```sh
-sudo install -m 755 gpu-power/gpu-select /usr/local/sbin/gpu-select
+sudo install -m 755 gpu-power/gpu-select /usr/local/bin/gpu-select
 sudo gpu-select intel
 sudo poweroff
 ```

@@ -271,9 +271,13 @@ idle draw on battery went from about 18.0 W to about 12.7 W. This is not part of
 writes a firmware setting, needs a full power-off, and has been tried on one machine only. Sleep and
 resume with the Radeon off have not been tested.
 
-**Battery tip:** check `tuned-adm active`. On the test machine it was `throughput-performance`, a
-server profile that keeps the CPU near 3.5 GHz at idle. `sudo tuned-adm profile balanced-battery`
-saved about 1.4 W at idle (`tuned-adm list` shows what your install offers).
+**Battery tip:** check `tuned-adm active` while unplugged. On the test machine it was
+`throughput-performance`, a server profile that keeps the CPU near 3.5 GHz at idle, and
+`sudo tuned-adm profile balanced-battery` saved about 1.4 W at idle (`tuned-adm list` shows what your
+install offers). The profile follows the power source: on the test machine `tuned-adm active` read
+`balanced` on AC and `balanced-battery` when unplugged. Its `/etc/tuned/ppd.conf` has
+`battery_detection=true` and a `[battery]` section mapping `balanced` to `balanced-battery`, so plain
+`balanced` is enough there. Check `tuned-adm active` on battery to see what your install does.
 
 ## Sleep
 
