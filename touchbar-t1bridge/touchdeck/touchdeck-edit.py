@@ -162,6 +162,7 @@ class Editor(Gtk.ApplicationWindow):
         body.append(listbox)
         self.widget_list = Gtk.ListBox()
         self.widget_list.connect("row-selected", self.on_widget_selected)
+        self.widget_list.connect("row-activated", lambda _lb, row: (setattr(self, "index", row.i), self.enter_folder()))
         listbox.append(Gtk.ScrolledWindow(vexpand=True, child=self.widget_list))
         add_row = Gtk.Box(spacing=6)
         self.kind = Gtk.DropDown.new_from_strings(KINDS)
@@ -199,7 +200,7 @@ class Editor(Gtk.ApplicationWindow):
         self.action_dd = dropdown(["Run a command", "Open a row of buttons"], lambda: self.on_prop("action"))
         self.run_entry = Gtk.Entry(hexpand=True, placeholder_text="command, for example: konsole")
         self.run_entry.connect("changed", lambda *_: self.on_prop("run"))
-        self.open_button = Gtk.Button(label="Edit that row ▸")
+        self.open_button = Gtk.Button(label="Edit the buttons inside ▸")
         self.open_button.connect("clicked", lambda *_: self.enter_folder())
         self.key_dd = dropdown(list(KEYCODES), lambda: self.on_prop("key"))
         self.value_spin = Gtk.SpinButton.new_with_range(0, 100, 5)
@@ -427,6 +428,8 @@ class Editor(Gtk.ApplicationWindow):
         row = self.row_widgets()
         row.append(copy.deepcopy(NEW[kind]))
         self.changed(select=len(row) - 1)
+        if "folder" in row[-1]:
+            self.enter_folder()               # the next thing to do is fill it in
 
     def remove(self):
         if self.current() is not None:
@@ -486,7 +489,11 @@ class Editor(Gtk.ApplicationWindow):
             if kind == "key":
                 visible = {"text", "color", "w", "icon", "icon_style", "key"}
             if kind == "button":
-                visible |= {"action"} | ({"open"} if "folder" in w else {"run"})
+                visible |= {"action"} | ({"open", "hint"} if "folder" in w else {"run"})
+                if "folder" in w:
+                    self.hint.set_text("Tapping this swaps the Touch Bar to a row of its own buttons, with a < button to come back. "
+                                       "Click the button above (or double-click it in the list) to edit that row; "
+                                       "use ◀ Back at the top to return to this one.")
             if kind == "slider":
                 visible |= {"run", "value", "hint"}
                 self.hint.set_text("Command (optional when Shows is volume, brightness, mic, keyboard backlight or track position, "
@@ -568,6 +575,8 @@ class Editor(Gtk.ApplicationWindow):
             elif self.action_dd.get_selected() == 0 and "folder" in w:
                 w.pop("folder")
             self.changed(select=self.index)
+            if "folder" in w:
+                self.enter_folder()
             return
         elif key == "key":
             w["key"] = list(KEYCODES)[self.key_dd.get_selected()]

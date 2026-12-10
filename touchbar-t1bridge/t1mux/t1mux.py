@@ -291,7 +291,7 @@ class Mux:
                 else:
                     for i, rect in rects:
                         if hit(rect, x, y):
-                            target = ("w", i)
+                            target = ("w", i, top.layout[i])      # remember the widget itself: the layout may be replaced under a held finger
                 self.grab[cid] = target
                 if target == ("sys",):
                     log("BACK pressed: dismissing", top.name)
@@ -300,7 +300,7 @@ class Mux:
                     self.grab = {cid: None}          # this finger is used up: it must not dismiss the next app too
                     return
                 if target and target[0] == "w":
-                    wd = top.layout[target[1]]
+                    wd = target[2]
                     if wd["type"] == "button":
                         self.pressed.add(wd["id"])
                         self.tell(top, {"event": "press", "id": wd["id"]})
@@ -311,21 +311,22 @@ class Mux:
                         except OSError as e:
                             log("key tap failed:", e)
             g = self.grab.get(cid)
-            if g and g[0] == "w" and top.layout[g[1]]["type"] == "slider":
-                wd = top.layout[g[1]]
-                rect = dict(rects)[g[1]]
+            wd = g[2] if g and g[0] == "w" else None
+            rect = dict(rects).get(g[1]) if wd else None
+            if wd and wd["type"] == "slider" and rect and g[1] < len(top.layout) and top.layout[g[1]].get("id") == wd["id"]:
+                wd = top.layout[g[1]]          # the app may have redrawn since touch-down; follow the current widget
                 v = max(0, min(100, (x - rect[0]) * 100 // max(1, rect[2])))
                 if v != wd["value"]:
                     wd["value"] = v
                     self.tell(top, {"event": "slider", "id": wd["id"], "value": v})
         for cid in [c for c in self.grab if c not in active]:         # touch-up
             g = self.grab.pop(cid)
-            if g and g[0] == "w" and top.layout[g[1]]["type"] == "button":
-                bid = top.layout[g[1]]["id"]
+            if g and g[0] == "w" and g[2]["type"] == "button":
+                bid = g[2]["id"]
                 self.pressed.discard(bid)
                 self.tell(top, {"event": "release", "id": bid})
-            elif g and g[0] == "w" and top.layout[g[1]]["type"] == "key":
-                self.pressed.discard(widget_id(top.layout[g[1]]))
+            elif g and g[0] == "w" and g[2]["type"] == "key":
+                self.pressed.discard(widget_id(g[2]))
         self.hw.dirty = True
 
     def paint(self, canvas):

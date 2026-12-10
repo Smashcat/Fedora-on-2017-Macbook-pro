@@ -469,6 +469,20 @@ try:
     check("e2e: an app without a layout gives the Touch Bar back", until_due(lambda: hw("status").startswith("connected=0") and os.path.exists(MARK)), hw("status"))
     deck.focus("org.test.app")
     until_due(lambda: hw("status").startswith("connected=1"))
+    # a finger on the second widget while the app swaps in a shorter row (a folder opening) must not crash t1mux
+    deck.draw(force=True)
+    widgets, _ = core.build(deck.layout.widgets)
+    rects = dict(place(normalize_layout(widgets), 60))
+    bx, by, bw, bh = rects[1]
+    hw("down 4 %d %d" % (bx + bw // 2, by + bh // 2))
+    until_due(lambda: False, 0.5)                    # let t1mux see the touch before the row changes
+    deck.client.update([{"type": "label", "text": "SHORT"}])
+    until_due(lambda: False, 0.5)
+    hw("move 4 %d %d" % (bx + bw // 4, by + 10))
+    hw("up 4")
+    until_due(lambda: False, 0.5)
+    check("e2e: replacing the row under a held finger does not crash t1mux", mux.poll() is None, mux.poll())
+    deck.draw(force=True)
     hw("down 3 20 30")
     check("e2e: BACK hides the layout", until_due(lambda: deck.dismissed is not None and not deck.held), (deck.dismissed, deck.held))
     hw("up 3")
