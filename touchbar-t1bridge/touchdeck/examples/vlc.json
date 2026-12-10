@@ -1,0 +1,15 @@
+{
+  "name": "VLC",
+  "match": ["vlc"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "button", "text": "PREV", "color": "gray",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.vlc", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.Previous"]},
+    {"type": "button", "text": "PLAY / PAUSE", "color": "green",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.vlc", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.PlayPause"]},
+    {"type": "button", "text": "NEXT", "color": "gray",
+     "run": ["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.vlc", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.mpris.MediaPlayer2.Player.Next"]},
+    {"type": "slider", "text": "VOLUME", "value": 50, "color": "blue", "w": 420,
+     "run": ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "{value}%"]}
+  ]
+}

@@ -125,6 +125,93 @@ class Canvas:
     def text_width(s, scale):
         return max(0, 6 * scale * len(s) - scale)
 
+    def blit(self, x, y, icon):
+        """Draw an icon (w, h, RGBA bytes) with alpha blending. Parts outside the canvas are skipped."""
+        w, h, rgba = icon
+        for iy in range(h):
+            yy = y + iy
+            if not 0 <= yy < self.h:
+                continue
+            for ix in range(w):
+                xx = x + ix
+                if not 0 <= xx < self.w:
+                    continue
+                s = (iy * w + ix) * 4
+                a = rgba[s + 3]
+                if a == 0:
+                    continue
+                d = (yy * self.w + xx) * 4
+                if a == 255:
+                    self.px[d:d + 3] = bytes((rgba[s + 2], rgba[s + 1], rgba[s]))
+                else:
+                    for k, src in ((0, rgba[s + 2]), (1, rgba[s + 1]), (2, rgba[s])):
+                        self.px[d + k] = (src * a + self.px[d + k] * (255 - a)) // 255
+
+
+MAX_ICON_BYTES, MAX_ICON_SIDE = 256 * 1024, 128
+
+
+def read_png_rgba(path):
+    """(width, height, RGBA bytes) from an 8-bit RGBA, non-interlaced PNG, or None if it is anything else or too big.
+    TouchDeck writes its icons in exactly this form; this keeps the renderer free of image libraries."""
+    try:
+        if os.path.getsize(path) > MAX_ICON_BYTES:
+            return None
+        with open(path, "rb") as f:
+            data = f.read()
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        pos, idat, hdr = 8, [], None
+        while pos + 8 <= len(data):
+            n, tag = struct.unpack(">I4s", data[pos:pos + 8])
+            body = data[pos + 8:pos + 8 + n]
+            pos += 12 + n
+            if tag == b"IHDR":
+                hdr = struct.unpack(">IIBBBBB", body)
+            elif tag == b"IDAT":
+                idat.append(body)
+            elif tag == b"IEND":
+                break
+        if not hdr or hdr[2:] != (8, 6, 0, 0, 0):
+            return None
+        w, h = hdr[0], hdr[1]
+        if not 0 < w <= MAX_ICON_SIDE or not 0 < h <= MAX_ICON_SIDE:
+            return None
+        raw = zlib.decompress(b"".join(idat))
+        stride, bpp = w * 4, 4
+        if len(raw) != h * (stride + 1):
+            return None
+        out, prev = bytearray(), bytearray(stride)
+        for y in range(h):
+            ft = raw[y * (stride + 1)]
+            line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+            if ft == 1:
+                for i in range(bpp, stride):
+                    line[i] = (line[i] + line[i - bpp]) & 255
+            elif ft == 2:
+                for i in range(stride):
+                    line[i] = (line[i] + prev[i]) & 255
+            elif ft == 3:
+                for i in range(stride):
+                    left = line[i - bpp] if i >= bpp else 0
+                    line[i] = (line[i] + ((left + prev[i]) >> 1)) & 255
+            elif ft == 4:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    line[i] = (line[i] + pred) & 255
+            elif ft != 0:
+                return None
+            out += line
+            prev = line
+        return w, h, bytes(out)
+    except (OSError, zlib.error, struct.error, IndexError):
+        return None
+
 
 def write_png(path, canvas):
     stride = canvas.w * 4

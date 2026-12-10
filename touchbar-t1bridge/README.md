@@ -118,3 +118,36 @@ GNOME toggles in `t1mux-controls.py` were not tested on real GNOME; KDE was.
 [T1Bridge](https://github.com/standardagents/t1bridge) (MIT), [v4l2loopback](https://github.com/umlaeute/v4l2loopback)
 (GPL), [acpi_call](https://github.com/nix-community/acpi_call) (GPL). The sleep fix is from the report by
 mightyman007 in t1bridge#68.
+
+## TouchDeck: a Touch Bar layout for each app (experimental)
+
+Most apps know nothing about the Touch Bar. TouchDeck follows which window has focus. If that app has a layout file, TouchDeck
+shows it on the Touch Bar; for every other app it lets go, so the normal controls come back. Tap BACK to hide a layout
+for the window you are in; it returns when you switch back to the app.
+
+Plasma only for now: the focus feed is a small KWin script that TouchDeck loads itself. Needs t1mux selected
+(`~/t1mux/t1mux.sh on`), `python3-dbus` and `python3-gobject`.
+
+    cp t1mux/*.py t1mux/t1mux.sh ~/t1mux/                    # icons need the newer t1mux, so copy it again
+    cp touchdeck/*.py touchdeck/touchdeck-focus.js ~/t1mux/
+    ~/t1mux/t1mux.sh on                                         # restarts the Touch Bar renderer with the new t1mux
+    mkdir -p ~/.config/touchdeck/layouts ~/.config/systemd/user
+    cp touchdeck/examples/*.json ~/.config/touchdeck/layouts/     # optional, to try it
+    cp touchdeck/touchdeck.service ~/.config/systemd/user/
+    systemctl --user enable --now touchdeck.service
+
+A layout is one JSON file in `~/.config/touchdeck/layouts/`, picked up within a couple of seconds of saving. The format
+is described at the top of [touchdeck_core.py](touchdeck/touchdeck_core.py). Buttons run a command, open a row of
+more buttons, or (for Esc and F1 to F12) tap the key; sliders run a command with their value. To find the class name of
+a window, focus it and run:
+
+    busctl --user call org.touchdeck.Daemon /org/touchdeck/Daemon org.touchdeck.Daemon Status
+
+Buttons, keys and labels can have an `"icon"`: a theme icon name such as `media-playback-start`, or the path of any image.
+Icons need `python3-gobject`; without it buttons show their text only. A layout that matches `"desktop"` is shown when no
+app window has focus (you clicked the desktop or a panel), which suits a row of quick-launch buttons; see
+`examples/desktop.json`. It replaces the normal Touch Bar controls while it is showing, so add what you still want.
+
+Not done yet: a window for editing layouts, and other keyboard shortcuts as button actions (the
+Touch Bar can only send Esc and F1 to F12 itself; anything else needs a separate virtual keyboard). GNOME has no
+focus feed yet. `python3 touchdeck/touchdeck-test.py` tests it without the hardware.

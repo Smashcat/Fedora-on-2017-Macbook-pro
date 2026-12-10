@@ -1,0 +1,12 @@
+{
+  "name": "Desktop quick launch",
+  "match": ["desktop"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "button", "text": "", "icon": "internet-web-browser", "color": "blue", "w": 90, "run": ["xdg-open", "https://start.fedoraproject.org"]},
+    {"type": "button", "text": "", "icon": "folder", "w": 90, "run": "dolphin"},
+    {"type": "button", "text": "", "icon": "utilities-terminal", "w": 90, "run": "konsole"},
+    {"type": "button", "text": "", "icon": "preferences-system", "w": 90, "run": "systemsettings"},
+    {"type": "button", "text": "", "icon": "accessories-calculator", "w": 90, "run": "kcalc"}
+  ]
+}

@@ -1,0 +1,177 @@
+"""TouchDeck logic: follow the focused window, show its layout on the Touch Bar through t1mux, run button actions.
+Nothing here knows about D-Bus or the main loop; the caller supplies them, so it can be tested directly:
+
+  connect()         returns a connected TouchbarClient (or raises OSError)
+  spawn(argv)       runs a command without waiting for it
+  schedule(s, fn)   calls fn once, s seconds from now (and returns at once)
+  resolve_icon(spec, style)   optional: the PNG file for a widget's icon (see touchdeck_icons.py)
+"""
+import touchdeck_core as core
+
+DEBOUNCE = 0.15          # seconds to let rapid focus changes settle before touching the Touch Bar
+SLIDER_EVERY = 0.12      # seconds between commands while a slider is being dragged
+RETRY = 3.0              # seconds before trying to reach t1mux again
+
+
+class Deck:
+    def __init__(self, layouts_dir, connect, spawn, schedule, log=print, resolve_icon=None):
+        self.dir, self.connect, self.spawn, self.schedule, self.log = layouts_dir, connect, spawn, schedule, log
+        self.resolve_icon = resolve_icon
+        self.layouts, self.errors = [], []
+        self.client = None
+        self.held = False            # we hold the Touch Bar (acquired and not yet released or dismissed)
+        self.window = ("", "", "")   # focused window: class, name, title
+        self.started = False         # the first focus report is always acted on
+        self.dismissed = None        # (class, name) of the window whose layout the user dismissed with BACK
+        self.layout = None
+        self.trail = []              # folders opened, outermost first
+        self.actions = {}
+        self.shown = None            # the widgets last sent to the Touch Bar
+        self.due = False             # a refresh is already scheduled
+        self.sliders = {}            # id -> latest value waiting to be sent
+        self.slider_due = False
+        self.reload()
+
+    # ------------------------------------------------------------ layouts
+    def reload(self):
+        self.layouts, self.errors = core.load_dir(self.dir)
+        for e in self.errors:
+            self.log("layout skipped: " + e)
+        self.log("%d layout(s) loaded" % len(self.layouts))
+        self.layout = None            # forces a fresh look at the focused window
+        self.request_refresh()
+
+    # ------------------------------------------------------------ focus
+    def focus(self, window_class, window_name="", caption=""):
+        new = (window_class, window_name, caption)
+        if new == self.window and self.started:
+            return
+        self.started = True
+        if new[:2] != self.window[:2]:
+            self.dismissed = None
+        self.window = new
+        self.request_refresh()
+
+    def request_refresh(self):
+        if not self.due:
+            self.due = True
+            self.schedule(DEBOUNCE, self.refresh)
+
+    def refresh(self):
+        self.due = False
+        cls, name, caption = self.window
+        found = None if (cls, name) == self.dismissed else core.find(self.layouts, cls, name, caption)
+        if found is not self.layout:
+            self.layout, self.trail = found, []
+        if found is None:
+            self.release()
+        elif self.ensure_client():
+            self.draw()
+
+    # ------------------------------------------------------------ Touch Bar
+    def ensure_client(self):
+        if self.client:
+            return True
+        try:
+            self.client = self.connect()
+        except OSError as e:
+            self.log("t1mux not reachable (%s); retrying" % e)
+            self.due = True
+            self.schedule(RETRY, self.refresh)
+            return False
+        return True
+
+    def draw(self, force=False):
+        widgets, self.actions = core.build(self.layout.widgets, self.trail, self.resolve_icon)
+        if self.held and not force and widgets == self.shown:
+            return                                    # nothing changed (for example only the window title)
+        try:
+            if self.held:
+                self.client.update(widgets)
+            else:
+                self.client.acquire("TouchDeck: " + self.layout.name, widgets)
+                self.held = True
+            self.shown = widgets
+        except OSError:
+            self.drop_client()
+
+    def release(self):
+        if self.held and self.client:
+            try:
+                self.client.release()
+            except OSError:
+                self.drop_client()
+        self.held = False
+
+    def drop_client(self):
+        if self.client:
+            try:
+                self.client.close()
+            except OSError:
+                pass
+        self.client, self.held = None, False
+        self.request_refresh()
+
+    def pump(self):
+        """Read every waiting event from t1mux. Call when the client's socket is readable."""
+        while self.client:
+            try:
+                ev = self.client.next_event(timeout=0)
+            except (EOFError, OSError):
+                self.log("t1mux went away")
+                self.drop_client()
+                return
+            if ev is None:
+                return
+            self.on_event(ev)
+
+    def on_event(self, ev):
+        kind, ident = ev.get("event"), ev.get("id")
+        if kind == "dismissed":
+            self.held = False
+            self.dismissed = self.window[:2]
+        elif kind == "resumed" and self.layout:
+            self.draw(force=True)
+        elif kind == "press":
+            self.press(ident)
+        elif kind == "slider":
+            self.slide(ident, ev.get("value"))
+        elif kind == "error":
+            self.log("t1mux: %s" % ev.get("msg"))
+
+    # ------------------------------------------------------------ actions
+    def press(self, ident):
+        act = self.actions.get(ident)
+        if not act:
+            return
+        if act[0] == "run":
+            self.run(act[1])
+        elif act[0] == "folder":
+            self.trail.append(act[1])
+            self.draw()
+        elif act[0] == "up" and self.trail:
+            self.trail.pop()
+            self.draw()
+
+    def slide(self, ident, value):
+        act = self.actions.get(ident)
+        if not act or act[0] != "slider" or not isinstance(value, int):
+            return
+        self.sliders[ident] = value
+        if not self.slider_due:
+            self.slider_due = True
+            self.schedule(SLIDER_EVERY, self.send_sliders)
+
+    def send_sliders(self):
+        self.slider_due = False
+        pending, self.sliders = self.sliders, {}
+        for ident, value in pending.items():
+            act = self.actions.get(ident)
+            if act and act[0] == "slider":
+                self.run([a.replace("{value}", str(value)) for a in act[1]])
+
+    def run(self, argv):
+        try:
+            self.spawn(argv)
+        except OSError as e:
+            self.log("could not run %s: %s" % (argv[0], e))

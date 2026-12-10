@@ -19,6 +19,8 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                {"type":"button","id":ID,"text":TEXT,"color":NAME,"w":PX}
                {"type":"label","text":TEXT,"color":NAME,"w":PX}
                {"type":"slider","id":ID,"value":0-100,"text":TEXT,"color":NAME,"w":PX}
+  icons       a button, key or label may add "icon":PATH, an 8-bit RGBA PNG up to 128x128 (TouchDeck makes these);
+               it is drawn before the text, and a widget with an icon and no text is an icon-only button
 A BACK button at the far left is always drawn by t1mux. Tapping it takes the Touch Bar away from the top app
 ({"event":"dismissed"}), so you can always get back to the stock controls.
 Disconnecting, or crashing, releases the Touch Bar automatically.
@@ -33,7 +35,7 @@ import subprocess
 import sys
 import time
 
-from t1proto import (BLACK, KEYCODES, WHITE, Canvas, Closed, HwClient, color, log, write_png)
+from t1proto import (BLACK, KEYCODES, WHITE, Canvas, Closed, HwClient, color, log, read_png_rgba, write_png)
 
 APP_SOCKET = os.environ.get("T1MUX_SOCKET") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "t1mux.sock")
 HW_SOCKET = os.environ.get("T1MUX_HW_SOCKET", "/run/t1bridge/touchbar.sock")
@@ -58,6 +60,26 @@ def _int(v, lo, hi, what):
     return v
 
 
+_ICONS = {}
+ICON_GAP = 10
+
+
+def icon_of(widget):
+    """(w, h, RGBA bytes) for a widget's icon file, or None (no icon, or a file that is missing or not usable)."""
+    path = widget.get("icon")
+    if not path:
+        return None
+    try:
+        key = (path, os.stat(path).st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _ICONS:
+        if len(_ICONS) > 64:
+            _ICONS.clear()
+        _ICONS[key] = read_png_rgba(path)
+    return _ICONS[key]
+
+
 def normalize_layout(obj):
     if not isinstance(obj, list) or len(obj) > MAX_WIDGETS:
         raise ValueError("layout must be a list of at most %d widgets" % MAX_WIDGETS)
@@ -79,6 +101,10 @@ def normalize_layout(obj):
         if not isinstance(text, str) or len(text) > 64:
             raise ValueError("text must be a string of at most 64 characters")
         n["text"] = text
+        if w.get("icon") is not None:
+            if n["type"] not in ("button", "key", "label") or not isinstance(w["icon"], str) or not 1 <= len(w["icon"]) <= 300:
+                raise ValueError("icon must be a PNG file path, on a button, key or label")
+            n["icon"] = w["icon"]
         if w.get("color") is not None:
             if w["color"] not in COLORS:
                 raise ValueError("color must be one of: " + ", ".join(sorted(COLORS)))
@@ -96,7 +122,11 @@ def place(layout, height):
     x, rects = SYS_W + 12, []
     for i, w in enumerate(layout):
         tw = Canvas.text_width(w["text"], 4)
-        width = w["w"] or {"button": max(120, tw + 40), "label": tw + 24, "slider": 360, "bar": 300, "key": max(120, tw + 40)}[w["type"]]
+        icon = icon_of(w)
+        iw = (icon[0] + (ICON_GAP if tw else 0)) if icon else 0
+        least = 120 if tw or not icon else 90
+        width = w["w"] or {"button": max(least, tw + iw + 40), "label": tw + iw + 24, "slider": 360, "bar": 300,
+                           "key": max(least, tw + iw + 40)}[w["type"]]
         rects.append((i, (x, 4, width, height - 8)))
         x += width + 12
     return rects
@@ -110,6 +140,20 @@ def widget_id(wd):
     return wd["id"] if wd["type"] != "key" else "key:" + wd["key"]
 
 
+def draw_content(canvas, wd, x, y, w, h, ty, fg, centered):
+    """An optional icon, then the text, centered in the widget (or from its left edge, for labels)."""
+    text = wd["text"]
+    tw = Canvas.text_width(text, 4)
+    icon = icon_of(wd)
+    iw = (icon[0] + (ICON_GAP if tw else 0)) if icon else 0
+    cx = x + ((w - tw - iw) // 2 if centered else 12)
+    if icon:
+        canvas.blit(cx, y + (h - icon[1]) // 2, icon)
+        cx += iw
+    if text:
+        canvas.text(cx, ty, text, 4, fg)
+
+
 def draw(canvas, layout, pressed):
     canvas.rect(0, 0, canvas.w, canvas.h, BLACK)
     ty = (canvas.h - 28) // 2
@@ -119,12 +163,13 @@ def draw(canvas, layout, pressed):
         wd = layout[i]
         base = color(*COLORS[wd["color"]]) if wd["color"] else DARK
         if wd["type"] == "label":
-            canvas.text(x + 12, ty, wd["text"], 4, color(210, 210, 220))
+            draw_content(canvas, wd, x, y, w, h, ty, color(210, 210, 220), centered=False)
         elif wd["type"] in ("button", "key"):
             on = widget_id(wd) in pressed
             canvas.rect(x, y, w, h, GRID)
-            canvas.rect(x + 2, y + 2, w - 4, h - 4, color(235, 235, 235) if on else base)
-            canvas.text(x + (w - Canvas.text_width(wd["text"], 4)) // 2, ty, wd["text"], 4, BLACK if on else WHITE)
+            flash = not icon_of(wd)               # icons are light, so a pressed button with one is shaded, not inverted
+            canvas.rect(x + 2, y + 2, w - 4, h - 4, (color(235, 235, 235) if flash else color(130, 130, 150)) if on else base)
+            draw_content(canvas, wd, x, y, w, h, ty, BLACK if on and flash else WHITE, centered=True)
         else:
             canvas.rect(x, y, w, h, GRID)
             canvas.rect(x + 2, y + 2, w - 4, h - 4, DARK)

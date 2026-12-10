@@ -1,0 +1,14 @@
+{
+  "name": "Terminal shortcuts",
+  "match": ["org.kde.konsole", "konsole"],
+  "widgets": [
+    {"type": "key", "key": "esc"},
+    {"type": "button", "text": "FILES", "color": "blue", "run": "dolphin"},
+    {"type": "button", "text": "TOOLS", "color": "orange", "folder": [
+      {"type": "button", "text": "CALC", "run": "kcalc"},
+      {"type": "button", "text": "SETTINGS", "run": "systemsettings"},
+      {"type": "button", "text": "SYSTEM", "run": "plasma-systemmonitor"}
+    ]},
+    {"type": "label", "text": "CONSOLE"}
+  ]
+}
