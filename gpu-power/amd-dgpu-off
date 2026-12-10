@@ -1,0 +1,48 @@
+#!/bin/sh
+# Power off the AMD dGPU at boot, but only when the Intel GPU is the active one.
+#
+# Why: on this MacBook the amdgpu driver reports "Runtime PM not available", so
+# the Radeon never suspends by itself. vga_switcheroo can switch it off, but
+# doing that with a desktop running can kill the session, so this runs before
+# the display manager starts (see amd-dgpu-off.service).
+#
+# Needs the Intel GPU selected at boot first:  gpuswitch -i  (then power off).
+#
+# Escape hatch: add  amd_dgpu_keep  to the kernel command line to skip this.
+# The script always exits 0, so it can never stop the machine from booting.
+
+SW=/sys/kernel/debug/vgaswitcheroo/switch
+
+if grep -qw amd_dgpu_keep /proc/cmdline; then
+    echo "amd_dgpu_keep is on the kernel command line: leaving the Radeon on"
+    exit 0
+fi
+
+# Wait up to 15 s for i915 and amdgpu to register with vga_switcheroo.
+i=0
+while [ "$i" -lt 150 ]; do
+    if [ -r "$SW" ] && grep -q ':IGD:' "$SW" && grep -q ':DIS:' "$SW"; then
+        break
+    fi
+    i=$((i + 1))
+    sleep 0.1
+done
+
+if [ ! -r "$SW" ]; then
+    echo "no vga_switcheroo switch file: nothing to do"
+    exit 0
+fi
+
+# Lines look like  1:IGD:+:Pwr:0000:00:02.0  ('+' = active, Pwr/Off = power).
+if grep -Eq '^[0-9]+:IGD:\+:Pwr:' "$SW" && grep -Eq '^[0-9]+:DIS:.:Pwr:' "$SW"; then
+    if echo OFF > "$SW"; then
+        echo "Radeon powered off"
+    else
+        echo "writing OFF failed; leaving the Radeon as it is"
+    fi
+else
+    echo "Intel is not the active GPU, or the Radeon is already off: leaving it"
+fi
+
+cat "$SW"
+exit 0

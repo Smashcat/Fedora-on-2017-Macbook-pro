@@ -1,0 +1,15 @@
+[Unit]
+Description=Power off the AMD dGPU when the Intel GPU is active
+Documentation=file:///usr/local/libexec/amd-dgpu-off
+ConditionPathExists=/sys/firmware/efi
+After=systemd-modules-load.service sys-kernel-debug.mount local-fs.target
+Before=display-manager.service graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30
+ExecStart=/usr/local/libexec/amd-dgpu-off
+
+[Install]
+WantedBy=multi-user.target
