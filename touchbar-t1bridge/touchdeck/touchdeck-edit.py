@@ -160,7 +160,7 @@ class Editor(Gtk.ApplicationWindow):
         listbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         listbox.set_size_request(320, -1)
         body.append(listbox)
-        self.widget_list = Gtk.ListBox()
+        self.widget_list = Gtk.ListBox(activate_on_single_click=False)    # a single click only selects; double-click opens a folder
         self.widget_list.connect("row-selected", self.on_widget_selected)
         self.widget_list.connect("row-activated", lambda _lb, row: (setattr(self, "index", row.i), self.enter_folder()))
         listbox.append(Gtk.ScrolledWindow(vexpand=True, child=self.widget_list))
@@ -172,7 +172,8 @@ class Editor(Gtk.ApplicationWindow):
         add_row.append(add)
         listbox.append(add_row)
         move = Gtk.Box(spacing=6)
-        for label, fn in (("▲", lambda: self.move(-1)), ("▼", lambda: self.move(1)), ("Remove", self.remove)):
+        for label, fn in (("▲", lambda: self.move(-1)), ("▼", lambda: self.move(1)), ("Remove", self.remove),
+                          ("Open folder ▸", self.enter_folder)):
             b = Gtk.Button(label=label)
             b.connect("clicked", lambda _b, f=fn: f())
             move.append(b)
