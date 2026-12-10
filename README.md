@@ -14,7 +14,7 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Part | Result on the test machine |
 |---|---|
 | Keyboard, trackpad | Work without changes |
-| Graphics | Works without changes (AMD GPU drives the screen, see below) |
+| Graphics | Works without changes (AMD GPU drives the screen). An optional [Intel-only setup](gpu-power/README.md) saved about 5 W at idle, see [Graphics](#graphics) |
 | Speakers | Work. An optional [crossover](#speaker-crossover-optional) improves the sound |
 | Headphone jack, microphone | Work |
 | Wi-Fi (BCM43602) | 5 GHz and good speed with the calibration file. An optional [patch](#80-mhz-wi-fi-optional) unlocks 80 MHz channels |
@@ -260,8 +260,20 @@ successfully going from 7.3.6 to 7.3.8: sound, Touch Bar, Wi-Fi and sleep all wo
 
 ## Graphics
 
-On the test machine the built-in screen is connected to the AMD GPU, which is therefore always on.
-There is no automatic switching to the Intel GPU. Expect shorter battery life than under macOS.
+By default the built-in screen is connected to the AMD GPU, which is therefore always on, and Linux
+cannot switch it off on its own (`amdgpu` reports "Runtime PM not available"). Expect shorter battery
+life than under macOS.
+
+**Optional and experimental:** [gpu-power/](gpu-power/README.md) makes the Intel GPU drive the screen and
+switches the Radeon off at boot. A small `gpu-select` script changes the firmware's GPU choice (it takes
+effect after a full power-off) and can power the Radeon on again for a session. On the test machine,
+idle draw on battery went from about 18.0 W to about 12.7 W. This is not part of `macbook-setup.sh`: it
+writes a firmware setting, needs a full power-off, and has been tried on one machine only. Sleep and
+resume with the Radeon off have not been tested.
+
+**Battery tip:** check `tuned-adm active`. On the test machine it was `throughput-performance`, a
+server profile that keeps the CPU near 3.5 GHz at idle. `sudo tuned-adm profile balanced-battery`
+saved about 1.4 W at idle (`tuned-adm list` shows what your install offers).
 
 ## Sleep
 
