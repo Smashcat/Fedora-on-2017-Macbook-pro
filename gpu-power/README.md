@@ -9,9 +9,10 @@ What we found on this machine:
 
 - The firmware picks which GPU drives the panel at power-on, from the EFI
   variable `gpu-power-prefs-fa4ce28d-b62f-4c99-9cc3-6815686e30f9`. Writing
-  `07 00 00 00 01 00 00 00` (Intel) or `... 00 ...` (Radeon) with
+  `07 00 00 00 01 00 00 00` (Intel) or `... 00 ...` (Radeon), which `gpu-select`
+  in this folder does (same method as the
   [`gpuswitch`](https://codeberg.org/barise/mbp2016linux/src/branch/main/2-gpu/gpuswitch)
-  takes effect after a full power-off. Verified: Intel then drives `eDP-1`.
+  script), takes effect after a full power-off. Verified: Intel then drives `eDP-1`.
 - The Radeon then stays powered. `amdgpu` logs `Runtime PM not available`, so
   `power/control=auto` does nothing.
 - `vga_switcheroo` is present and can switch the Radeon off, but doing that
@@ -28,12 +29,36 @@ sudo systemctl daemon-reload
 sudo systemctl enable amd-dgpu-off.service
 ```
 
-Then power off and on. Check:
+Install the switch script too, then choose Intel and power off completely (not a reboot):
 
 ```sh
-sudo cat /sys/kernel/debug/vgaswitcheroo/switch      # DIS should be Off
+sudo install -m 755 gpu-power/gpu-select /usr/local/sbin/gpu-select
+sudo gpu-select intel
+sudo poweroff
+```
+
+Start it again and check:
+
+```sh
+sudo gpu-select status                                # Intel is the boot GPU, DIS is Off
 journalctl -b -u amd-dgpu-off.service
 ```
+
+## Switching between the two GPUs
+
+`gpu-select` has these commands:
+
+| Command | What it does |
+|---|---|
+| `gpu-select status` | Shows the stored choice, which GPU is the boot GPU, and the Radeon's power state (the last part needs root). |
+| `sudo gpu-select intel` | Intel drives the panel from the next **full power-off** and start. Normal use; the service then switches the Radeon off. |
+| `sudo gpu-select amd` | The Radeon drives the panel from the next full power-off and start. The service sees that Intel is not active and leaves the Radeon on. |
+| `sudo gpu-select radeon-on` | Powers the Radeon on now, with Intel still driving the panel, so `switcherooctl launch` or `DRI_PRIME=1` can use it. The next boot switches it off again. |
+| `sudo gpu-select radeon-off` | Powers it off again now. With a desktop running this has been reported to end the session, so prefer a reboot. |
+
+The choice is stored in the firmware, so it persists across reboots until you change it. The firmware reads it only
+at power-on, so shut down completely rather than rebooting. `radeon-on` was tried and the desktop stayed up;
+rendering on the Radeon after `radeon-on` has not been tried.
 
 ## Not tried: deeper CPU sleep with `pcie_aspm=force`
 
@@ -88,4 +113,4 @@ kernel command line, which makes the script skip itself) and run:
 sudo systemctl disable --now amd-dgpu-off.service
 ```
 
-To go back to the Radeon as the main GPU: `sudo gpuswitch -d`, then power off.
+To go back to the Radeon as the main GPU: `sudo gpu-select amd`, then power off completely.

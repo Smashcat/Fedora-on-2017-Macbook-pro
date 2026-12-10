@@ -1,0 +1,93 @@
+#!/bin/sh
+# Choose which GPU drives the MacBook Pro's panel at the next power-on, and switch the Radeon on or off live.
+#
+#   gpu-select status       show the stored choice, the active GPU and the Radeon's power state
+#   gpu-select intel        Intel drives the panel from the next full power-off and boot (root)
+#   gpu-select amd          the Radeon drives the panel from the next full power-off and boot (root)
+#   gpu-select radeon-on    power the Radeon on now, for DRI_PRIME / switcherooctl offload (root)
+#   gpu-select radeon-off   power the Radeon off now (root; with a desktop running this can kill the session)
+#
+# intel/amd write the firmware's own variable `gpu-power-prefs` (the same one macOS uses), so the choice survives
+# reboots until you change it. The firmware reads it only at power-on: power off completely, do not just reboot.
+# The method is the one used by the gpu-switch scripts by Bruno Bierbaumer and Andreas Heider.
+# See README.md next to this file for when to use which.
+
+VAR=gpu-power-prefs-fa4ce28d-b62f-4c99-9cc3-6815686e30f9
+EFIVARS=/sys/firmware/efi/efivars
+SWITCH=/sys/kernel/debug/vgaswitcheroo/switch
+
+usage() {
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() { printf 'gpu-select: %s\n' "$*" >&2; exit 1; }
+
+need_root() {
+    [ "$(id -u)" -eq 0 ] || die "$1 needs root: run  sudo $0 $1"
+}
+
+stored_choice() {
+    [ -r "$EFIVARS/$VAR" ] || { echo "not set (no $VAR variable)"; return; }
+    b=$(od -An -tu1 -j4 -N1 "$EFIVARS/$VAR" 2>/dev/null | tr -d ' ')
+    case "$b" in
+        0) echo "Radeon (dedicated) at next power-on" ;;
+        1) echo "Intel (integrated) at next power-on" ;;
+        *) echo "unknown value '$b'" ;;
+    esac
+}
+
+active_gpu() {
+    for c in /sys/class/drm/card[0-9]*; do
+        [ -e "$c/device/boot_vga" ] || continue
+        [ "$(cat "$c/device/boot_vga")" = 1 ] || continue
+        case "$(cat "$c/device/vendor" 2>/dev/null)" in
+            0x8086) echo "Intel is the boot GPU" ; return ;;
+            0x1002) echo "Radeon is the boot GPU"; return ;;
+        esac
+    done
+    echo "unknown"
+}
+
+status() {
+    [ -d /sys/firmware/efi ] || die "not booted in EFI mode"
+    echo "stored choice : $(stored_choice)"
+    echo "this boot     : $(active_gpu)"
+    if [ -r "$SWITCH" ]; then
+        echo "switcheroo    :"; sed 's/^/    /' "$SWITCH"
+    else
+        echo "switcheroo    : run as root to see the Radeon's power state"
+    fi
+}
+
+set_choice() {   # $1 = 1 (Intel) or 0 (Radeon)
+    [ -d /sys/firmware/efi ] || die "not booted in EFI mode"
+    mountpoint -q "$EFIVARS" 2>/dev/null || mount -t efivarfs none "$EFIVARS" || die "could not mount $EFIVARS"
+    chattr -i "$EFIVARS/$VAR" 2>/dev/null
+    # four attribute bytes (non-volatile, boot and runtime access), then the 32-bit value
+    if [ "$1" = 1 ]; then
+        printf '\007\000\000\000\001\000\000\000' > "$EFIVARS/$VAR" || die "could not write $VAR"
+    else
+        printf '\007\000\000\000\000\000\000\000' > "$EFIVARS/$VAR" || die "could not write $VAR"
+    fi
+    echo "stored choice : $(stored_choice)"
+    echo "Now power off completely (not a reboot) and start it again for this to take effect."
+}
+
+case "$1" in
+    status)     status ;;
+    intel)      need_root intel; set_choice 1 ;;
+    amd|radeon) need_root amd;   set_choice 0 ;;
+    radeon-on)
+        need_root radeon-on
+        [ -w "$SWITCH" ] || die "$SWITCH not available (is vga_switcheroo loaded?)"
+        echo ON > "$SWITCH" || die "could not switch the Radeon on"
+        sed 's/^/    /' "$SWITCH" ;;
+    radeon-off)
+        need_root radeon-off
+        [ -w "$SWITCH" ] || die "$SWITCH not available (is vga_switcheroo loaded?)"
+        echo "warning: with a desktop running this has been seen to end the session" >&2
+        echo OFF > "$SWITCH" || die "could not switch the Radeon off"
+        sed 's/^/    /' "$SWITCH" ;;
+    ""|-h|--help|help) usage ;;
+    *) usage >&2; exit 1 ;;
+esac
