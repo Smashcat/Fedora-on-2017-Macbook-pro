@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# wake-watch - after every wake from sleep, save a diagnostics snapshot (20 s and 90 s after waking) to
+# ~/diag/out/after-wake-DATE.txt. It waits on the kernel log, so it uses no CPU while nothing happens.
+# Runs as the user service diag-wake-watch.service. `wake-watch --test` takes one snapshot now.
+DIAG=${DIAG:-$HOME/diag/diag}
+OUT="$HOME/diag/out"
+mkdir -p "$OUT"
+
+capture() {   # $1 = label
+  local f="$OUT/after-wake-$(date +%Y%m%d-%H%M%S).txt"
+  { echo "snapshot $1 after wake"; "$DIAG" summary; "$DIAG" wifi; "$DIAG" sleepinfo; } > "$f" 2>&1
+  ls -t "$OUT"/after-wake-* 2>/dev/null | tail -n +41 | xargs -r rm -f      # keep the newest 40
+  echo "$f"
+}
+
+if [ "${1:-}" = --test ]; then capture test; exit 0; fi
+
+journalctl -k -f -n0 --no-pager | while read -r line; do
+  case $line in
+    *"PM: suspend exit"*) ( sleep 20; capture "+20s"; sleep 70; capture "+90s" ) >/dev/null 2>&1 & ;;
+  esac
+done

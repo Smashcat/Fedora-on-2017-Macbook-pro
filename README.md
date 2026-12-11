@@ -326,7 +326,7 @@ status_code=16` on every attempt, with WPA2 and WPA3 profiles alike. A USB Wi-Fi
 at the same time. Unloading and reloading `brcmfmac` did not help; restarting the Mac did, and the card then
 joined on its first try. This was seen once, and the three earlier lid-close tests were fine, so it is not known
 whether it depends on how long the Mac sleeps. If it happens to you, restart, and a note of how long it had
-slept and what you tried would help.
+slept and what you tried would help. The scripts in [diag/](diag/) (`diag summary`, `wifi-recover reset`, and a snapshot after every wake) are there to capture exactly that.
 
 ## Undo
 

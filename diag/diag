@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# diag - read-only diagnostics for this MacBook. Nothing here changes the system or prints passwords.
+#
+#   diag               everything, saved to ~/diag/out/diag-HOST-DATE.txt, then a short summary on screen
+#   diag summary       about 15 lines that are easy to paste into a chat
+#   diag system|wifi|sleepinfo|power|gpu|touchbar|errors     one section, printed on screen
+#   diag usb           copy the newest files in ~/diag/out to a mounted USB stick (folder "diag")
+#   diag --help
+#
+# Some details need root and are shown as empty or "Permission denied" here (for example the vga_switcheroo
+# state); run `sudo diag gpu` for those.
+set -u
+OUT_DIR=${DIAG_OUT:-$HOME/diag/out}
+mkdir -p "$OUT_DIR"
+
+sec() { printf '\n== %s ==\n' "$*"; }
+r()   { printf '$ %s\n' "$1"; bash -c "$1" 2>&1 | cut -c1-230; }
+
+system() {
+  sec system
+  r 'date; uname -r; uptime -p; cat /sys/class/dmi/id/product_name'
+  r 'cat /proc/cmdline'
+  r 'tuned-adm active | head -1'
+  r 'systemctl --failed --no-legend | head -8; systemctl --user --failed --no-legend | head -8'
+}
+
+wifi() {
+  sec wifi
+  r 'nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status | grep -v "^lo"'
+  r 'nmcli radio; rfkill list | grep -E "^[0-9]|blocked"'
+  r 'ip -br addr | grep -v "^lo"'
+  r 'for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor)" = 0x14e4 ] && echo "$(basename $d) $(cat $d/power_state) runtime=$(cat $d/power/runtime_status) control=$(cat $d/power/control) driver=$(basename "$(readlink $d/driver)" 2>/dev/null)"; done'
+  r 'for i in $(ls /sys/class/net | grep "^wl"); do echo "-- $i"; iw dev $i link | head -5; done'
+  r 'journalctl -b -u wpa_supplicant --no-pager | grep -c ASSOC-REJECT'
+  r 'journalctl -b -u wpa_supplicant --no-pager | grep -E "CTRL-EVENT-(CONNECTED|ASSOC-REJECT|SSID-TEMP|DISCONNECTED)" | tail -12'
+  r 'journalctl -b -u NetworkManager --no-pager | grep -E " wl" | grep -Ei "warn|fail|timeout|no-secrets|too long" | tail -12'
+  r 'journalctl -k -b --no-pager | grep -Ei "brcmfmac|rt2800|rtw|mt76" | tail -12'
+}
+
+sleepinfo() {
+  sec sleep
+  r 'journalctl -k -b --no-pager | grep -E "PM: suspend (entry|exit)|Waking up from system sleep" | tail -12'
+  r 'cat /sys/power/mem_sleep /sys/power/state; cat /sys/power/pm_wakeup_irq 2>/dev/null'
+  r 'grep enabled /proc/acpi/wakeup'
+  r 'ls /usr/lib/systemd/system-sleep/; systemctl is-enabled macbook-nvme-d3cold.service; systemctl is-active macbook-nvme-d3cold.service'
+  r 'journalctl -b --no-pager | grep -Ei "macbook-sleep|t1socw|sleep-hook" | tail -10'
+  r 'journalctl -k -b --no-pager | grep -E "WARNING|BUG:|Oops|soft lockup|hung task" | cut -c1-170 | tail -8'
+  [ -f "$HOME/sleep-tests/sleep-drain.py" ] && r 'python3 $HOME/sleep-tests/sleep-drain.py report | tail -8'
+}
+
+power() {
+  sec power
+  r 'B=/sys/class/power_supply/BAT0; for f in status capacity charge_now charge_full charge_full_design cycle_count current_now voltage_now; do echo "$f=$(cat $B/$f 2>&1)"; done'
+  r 'echo "ac=$(cat /sys/class/power_supply/ADP1/online)"; B=/sys/class/power_supply/BAT0; echo "draw ~ $(( $(cat $B/current_now) * $(cat $B/voltage_now) / 1000000000 )) mW (0 on AC)"'
+  r 'tuned-adm active | head -1; cat /sys/devices/system/cpu/cpu0/cpufreq/{scaling_governor,energy_performance_preference,scaling_cur_freq}'
+  r 'ps -eo pcpu,pid,comm --sort=-pcpu | head -6'
+}
+
+gpu() {
+  sec gpu
+  r 'command -v gpu-select >/dev/null && gpu-select status'
+  r 'lspci -nnk | grep -A3 -Ei "vga|display" | grep -Ei "vga|driver"'
+  r 'for c in /sys/class/drm/card*-*; do echo "$(basename $c) $(cat $c/status) $(cat $c/enabled 2>/dev/null)"; done | grep -v disconnected'
+  r 'systemctl is-active amd-dgpu-off.service; journalctl -b -u amd-dgpu-off.service --no-pager | tail -4'
+}
+
+touchbar() {
+  sec touchbar
+  r 'lsusb | grep -i 05ac'
+  r 'for u in t1-touchbar touchdeck t1-camera; do echo "$u: $(systemctl --user is-active $u.service)"; done; echo "t1-touchbar-hw: $(systemctl is-active t1-touchbar-hw.service)"'
+  r 'journalctl --user -b --no-pager -u touchdeck.service | tail -8'
+  r 'journalctl --user -b --no-pager -u t1-touchbar.service | tail -8'
+  r 'journalctl --user -b --no-pager -u t1-camera.service | tail -4'
+  r 'ls -l /dev/video10 /dev/dri/touchbar'
+}
+
+errors() {
+  sec errors
+  r 'journalctl -b -p err --no-pager | tail -30'
+  r 'journalctl -k -b -p warning --no-pager | grep -vE "Modules linked in|^\S+ \S+ \S+ kernel:  " | tail -30'
+}
+
+summary() {
+  local B=/sys/class/power_supply/BAT0
+  sec "summary $(date '+%F %T')"
+  echo "kernel $(uname -r), $(uptime -p), tuned:$(tuned-adm active 2>/dev/null | cut -d: -f2)"
+  echo "wifi: $(nmcli -t -f DEVICE,STATE,CONNECTION device status 2>/dev/null | grep '^wl' | tr '\n' ' ')"
+  echo "wifi association rejects this boot: $(journalctl -b -u wpa_supplicant --no-pager 2>/dev/null | grep -c ASSOC-REJECT)"
+  local k; k=$(journalctl -k -b --no-pager 2>/dev/null)
+  echo "sleeps this boot: $(printf '%s\n' "$k" | grep -c 'PM: suspend entry'); last: $(printf '%s\n' "$k" | grep 'PM: suspend entry' | tail -1 | cut -c1-15) -> woke $(printf '%s\n' "$k" | grep 'PM: suspend exit' | tail -1 | cut -c1-15)"
+  echo "battery: $(cat $B/capacity)% $(cat $B/status), ac=$(cat /sys/class/power_supply/ADP1/online)"
+  echo "boot GPU: $(for c in /sys/class/drm/card?; do [ "$(cat $c/device/boot_vga 2>/dev/null)" = 1 ] && cat $c/device/vendor; done | sed 's/0x8086/Intel/;s/0x1002/Radeon/')"
+  echo "touchbar: usb 8600=$(lsusb | grep -c 05ac:8600) (1281 = stuck in recovery: $(lsusb | grep -c 05ac:1281)); user services: $(for u in t1-touchbar touchdeck t1-camera; do printf '%s=%s ' $u "$(systemctl --user is-active $u.service)"; done)"
+  echo "errors this boot: $(journalctl -b -p err --no-pager 2>/dev/null | wc -l); failed units: $(systemctl --failed --no-legend 2>/dev/null | wc -l)"
+}
+
+usb() {
+  local dest="" d
+  for d in /run/media/"$USER"/*/ /media/"$USER"/*/; do [ -d "$d" ] && [ -w "$d" ] && { dest="$d"; break; }; done
+  [ -n "$dest" ] || { echo "no mounted USB stick found under /run/media/$USER or /media/$USER"; return 1; }
+  mkdir -p "$dest/diag" && ls -t "$OUT_DIR"/* 2>/dev/null | head -8 | xargs -r cp -t "$dest/diag/" && echo "copied to ${dest}diag:" && ls -t "$dest/diag" | head -8 && sync
+}
+
+all() {
+  local f="$OUT_DIR/diag-$(hostname -s)-$(date +%Y%m%d-%H%M%S).txt"
+  { summary; system; wifi; sleepinfo; power; gpu; touchbar; errors; } > "$f" 2>&1
+  summary
+  echo; echo "full report: $f ($(wc -l < "$f") lines)"
+}
+
+case "${1:-all}" in
+  all|"") all ;;
+  summary|system|wifi|sleepinfo|power|gpu|touchbar|errors|usb) "$1" ;;
+  sleep) sleepinfo ;;
+  -h|--help|help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "unknown section '$1' (try: diag --help)" >&2; exit 1 ;;
+esac

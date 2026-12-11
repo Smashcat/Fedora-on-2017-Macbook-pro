@@ -1,0 +1,10 @@
+[Unit]
+Description=Save a diagnostics snapshot after each wake from sleep
+
+[Service]
+ExecStart=%h/diag/wake-watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

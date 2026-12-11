@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# wifi-recover - try to bring the built-in Wi-Fi (Broadcom BCM43602) back without restarting. Run with sudo.
+#
+#   sudo wifi-recover reload    unload and reload the driver (resets the firmware)
+#   sudo wifi-recover reset     unload the driver, PCI-reset the card, load the driver again
+#
+# Saves what it did and what happened next to ~/diag/out. If neither works, a full restart does.
+set -u
+[ "$(id -u)" = 0 ] || { echo "run it with sudo:  sudo $0 ${1:-reload}"; exit 1; }
+mode=${1:-}
+case "$mode" in reload|reset) ;; *) echo "usage: sudo $0 reload|reset"; exit 1 ;; esac
+
+home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
+mkdir -p "$home/diag/out"
+log="$home/diag/out/wifi-recover-$mode-$(date +%Y%m%d-%H%M%S).txt"
+
+card=""
+for d in /sys/bus/pci/devices/*; do
+  [ "$(cat "$d/vendor")" = 0x14e4 ] && { card=$(basename "$d"); break; }
+done
+[ -n "$card" ] || { echo "no Broadcom PCI card found"; exit 1; }
+
+status() { nmcli -t -f DEVICE,STATE,CONNECTION device status | grep "^wl"; }
+
+{
+  echo "== $(date) wifi-recover $mode, card $card"
+  echo "-- before"; status; cat "/sys/bus/pci/devices/$card/power_state"
+  modprobe -r brcmfmac_wcc brcmfmac 2>&1
+  if [ "$mode" = reset ]; then
+    [ -w "/sys/bus/pci/devices/$card/reset" ] && echo 1 > "/sys/bus/pci/devices/$card/reset" && echo "PCI reset done" \
+      || echo "PCI reset not possible on this card"
+  fi
+  modprobe brcmfmac 2>&1
+  echo "-- waiting 25 s for NetworkManager to reconnect"; sleep 25
+  echo "-- after"; status; cat "/sys/bus/pci/devices/$card/power_state"
+  journalctl -k --since "-1min" --no-pager | grep -Ei "brcmfmac|wlp3s0" | cut -c1-170 | tail -6
+  journalctl -u wpa_supplicant --since "-40s" --no-pager | grep -E "CTRL-EVENT-(CONNECTED|ASSOC-REJECT)" | cut -c1-150 | tail -4
+} 2>&1 | tee "$log"
+chown "${SUDO_USER:-root}": "$log" 2>/dev/null
+echo; echo "saved to $log"
