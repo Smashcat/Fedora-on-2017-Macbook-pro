@@ -305,6 +305,29 @@ If it does not wake, hold the power button. To turn sleep off:
 
 `s2idle` did **not** work here: the Mac never woke from it.
 
+### Battery use while asleep
+
+One overnight closed-lid test on the test machine (unplugged, 15.2 hours) used 3.5% of the battery:
+**0.23% an hour**, about 0.15 W. At that rate hibernate would add little, and it stays untested and off.
+To measure your own, start the logger, unplug the charger, close the lid, and leave it for a few hours:
+
+    systemd-run --user --unit=sleep-drain-logger python3 sleep/sleep-drain.py log 10
+
+Open the lid, leave it unplugged for a minute so the logger writes a row, then run
+`python3 sleep/sleep-drain.py report` and stop the logger with `systemctl --user stop sleep-drain-logger`.
+The report lists each sleep it finds and ignores any stretch where the charger was connected. The log is
+`~/sleep-tests/drain.csv`.
+
+### Known issue: built-in Wi-Fi after a very long sleep
+
+Once, after that 15-hour sleep, the built-in Wi-Fi card came back (the driver loaded its firmware and the card
+scanned) but could not join the router: the log showed `CTRL-EVENT-ASSOC-REJECT bssid=00:00:00:00:00:00
+status_code=16` on every attempt, with WPA2 and WPA3 profiles alike. A USB Wi-Fi adapter joined the same router
+at the same time. Unloading and reloading `brcmfmac` did not help; restarting the Mac did, and the card then
+joined on its first try. This was seen once, and the three earlier lid-close tests were fine, so it is not known
+whether it depends on how long the Mac sleeps. If it happens to you, restart, and a note of how long it had
+slept and what you tried would help.
+
 ## Undo
 
 If you installed the speaker crossover, first run, without sudo:
