@@ -11,7 +11,7 @@ Bar driver, which gives you:
 - the Touch Bar still wakes up after sleep
 
 Developed on a MacBookPro14,3 with Fedora 45 and kernel 7.3.8. It has also been installed on a 13" MacBookPro14,2,
-where the bar runs and shows the volume controls; sleep and the webcam have not been checked there. No 2016 model
+where the bar, the volume controls, the webcam and a short sleep work. No 2016 model
 or other kernel has been tried. Read the limits below before you install it.
 
 ## What you give up
@@ -104,6 +104,7 @@ stops. It needs `ffmpeg` with H.264 decoding (Fedora's `ffmpeg-free` and `openh2
     cp t1mux/* ~/t1mux/
     cp systemd/t1-camera.service ~/.config/systemd/user/
     systemctl --user enable --now t1-camera.service
+    systemctl --user restart wireplumber.service      # so apps see the new camera without logging out
 
 ## The Touch Bar multiplexer and apps
 
