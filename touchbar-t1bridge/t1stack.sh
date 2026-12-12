@@ -219,6 +219,10 @@ do_install() {
   echo "grub timeout settings: $(grep -E '^GRUB_(TIMEOUT|TIMEOUT_STYLE)' /etc/default/grub | paste -sd' ')"
 
   say "1/6 Kernel modules with DKMS"
+  # DKMS rebuilds the normal initramfs, and that could pull in the Wi-Fi driver without its helper module, which
+  # crashes the card's firmware at boot. Keep it out.
+  install -d /etc/dracut.conf.d
+  echo 'omit_drivers+=" brcmfmac brcmfmac_wcc brcmutil "' >/etc/dracut.conf.d/50-macbook-brcmfmac.conf
   if dkms status -m t1stack 2>/dev/null | grep -q t1stack; then dkms remove "t1stack/$VER" --all >/dev/null 2>&1; fi
   rm -rf "$SRC_DIR"; install -d "$SRC_DIR"
   cp -a "$srctree/." "$SRC_DIR/"

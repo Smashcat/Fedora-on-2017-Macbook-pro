@@ -308,6 +308,10 @@ setup_wifi() {
   # 3. brcmfmac: disable firmware features that break WPA3/SAE and cause reconnect loops
   echo 'options brcmfmac feature_disable=0x82000' >/etc/modprobe.d/brcmfmac.conf
   ok "Wi-Fi: brcmfmac SAE/WPA3 offload disabled (fixes common connection failures)"
+  # Keep the Wi-Fi driver out of the initramfs: loaded there without its helper module, the card's firmware
+  # crashes and there is no Wi-Fi until the next boot (seen after DKMS rebuilt the initramfs).
+  install -d /etc/dracut.conf.d
+  echo 'omit_drivers+=" brcmfmac brcmfmac_wcc brcmutil "' >/etc/dracut.conf.d/50-macbook-brcmfmac.conf
   run systemctl restart NetworkManager
 }
 
@@ -323,10 +327,9 @@ setup_suspend() {
   # 1. Keep the SSD out of D3cold
   cat >/usr/local/sbin/macbook-nvme-d3cold.sh <<'NVME'
 #!/bin/sh
-for dev in /sys/bus/pci/devices/*; do
-  if [ "$(cat "$dev/class" 2>/dev/null)" = "0x010802" ] && [ -w "$dev/d3cold_allowed" ]; then
-    echo 0 > "$dev/d3cold_allowed"
-  fi
+# Every device the nvme driver runs: Apple's own SSD (S3X, on the 13") does not report the NVMe class code.
+for dev in /sys/bus/pci/drivers/nvme/0000:*; do
+  [ -w "$dev/d3cold_allowed" ] && echo 0 > "$dev/d3cold_allowed"
 done
 exit 0
 NVME
