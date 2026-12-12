@@ -3,12 +3,13 @@
 #
 #   sudo wifi-recover reload    unload and reload the driver (resets the firmware)
 #   sudo wifi-recover reset     unload the driver, PCI-reset the card, load the driver again
+#   sudo wifi-recover remove    unload the driver, take the card off the PCI bus, rescan, load the driver
 #
 # Saves what it did and what happened next to ~/diag/out. If neither works, a full restart does.
 set -u
 [ "$(id -u)" = 0 ] || { echo "run it with sudo:  sudo $0 ${1:-reload}"; exit 1; }
 mode=${1:-}
-case "$mode" in reload|reset) ;; *) echo "usage: sudo $0 reload|reset"; exit 1 ;; esac
+case "$mode" in reload|reset|remove) ;; *) echo "usage: sudo $0 reload|reset|remove"; exit 1 ;; esac
 
 home=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)
 mkdir -p "$home/diag/out"
@@ -29,6 +30,12 @@ status() { nmcli -t -f DEVICE,STATE,CONNECTION device status | grep "^wl"; }
   if [ "$mode" = reset ]; then
     [ -w "/sys/bus/pci/devices/$card/reset" ] && echo 1 > "/sys/bus/pci/devices/$card/reset" && echo "PCI reset done" \
       || echo "PCI reset not possible on this card"
+  fi
+  if [ "$mode" = remove ]; then
+    port=$(dirname "$(readlink -f "/sys/bus/pci/devices/$card")")
+    echo 1 > "/sys/bus/pci/devices/$card/remove" && echo "card removed"; sleep 3
+    echo 1 > "$port/rescan" && echo "rescanned below ${port##*/}"; sleep 2
+    [ -e "/sys/bus/pci/devices/$card" ] || echo "card did not come back - restart the Mac"
   fi
   modprobe brcmfmac 2>&1
   echo "-- waiting 25 s for NetworkManager to reconnect"; sleep 25

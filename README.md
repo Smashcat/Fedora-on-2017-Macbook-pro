@@ -318,15 +318,23 @@ Open the lid, leave it unplugged for a minute so the logger writes a row, then r
 The report lists each sleep it finds and ignores any stretch where the charger was connected. The log is
 `~/sleep-tests/drain.csv`.
 
-### Known issue: built-in Wi-Fi after a very long sleep
+### Known issue: built-in Wi-Fi cannot join 5 GHz after sleep
 
-Once, after that 15-hour sleep, the built-in Wi-Fi card came back (the driver loaded its firmware and the card
-scanned) but could not join the router: the log showed `CTRL-EVENT-ASSOC-REJECT bssid=00:00:00:00:00:00
-status_code=16` on every attempt, with WPA2 and WPA3 profiles alike. A USB Wi-Fi adapter joined the same router
-at the same time. Unloading and reloading `brcmfmac` did not help; restarting the Mac did, and the card then
-joined on its first try. This was seen once, and the three earlier lid-close tests were fine, so it is not known
-whether it depends on how long the Mac sleeps. If it happens to you, restart, and a note of how long it had
-slept and what you tried would help. The scripts in [diag/](diag/) (`diag summary`, `wifi-recover reset`, and a snapshot after every wake) are there to capture exactly that.
+On the test machine the built-in Wi-Fi card (BCM43602) can stop joining a 5 GHz network after waking. It scans and
+sees the network, but every join ends in `CTRL-EVENT-ASSOC-REJECT ... status_code=16`. **A 2.4 GHz network still
+works**, and restarting the Mac brings 5 GHz back. It was seen after sleeps of 15 hours, 25 hours and about
+9 minutes, so it does not take a long sleep.
+
+What was tried while it was failing, none of which brought 5 GHz back:
+
+- WPA2 and WPA3 profiles, and a new random MAC address;
+- unloading and reloading `brcmfmac`, a PCI reset, and removing the card from the bus and rescanning;
+- unloading `brcmfmac` before sleep and loading it after waking;
+- restarting the router, which points to the Mac's card and not to the router.
+
+So there is no fix yet. If your router gives 2.4 GHz its own network name, save it on the Mac as a fallback, or
+use a USB Wi-Fi adapter. The scripts in [diag/](diag/) (`diag summary`, and a snapshot after every wake) capture
+the state if you want to report it.
 
 ## Undo
 

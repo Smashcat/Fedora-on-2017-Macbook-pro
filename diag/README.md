@@ -9,7 +9,7 @@ instead of in your head. None of them changes the system or prints passwords. Ou
 | `diag summary` | About 10 lines: kernel, Wi-Fi state and association rejects, sleeps this boot, battery, boot GPU, Touch Bar USB id and services, error count. Easy to paste into an issue. |
 | `diag wifi`, `sleep`, `power`, `gpu`, `touchbar`, `errors`, `system` | One section on screen. Some details (the Radeon's power state) need `sudo`. |
 | `diag usb` | Copy the newest reports to a mounted USB stick, into a `diag` folder. |
-| `wifi-recover reload` / `reset` | Run with `sudo`. Unload the Broadcom driver, optionally PCI-reset the card, load it again and report whether Wi-Fi came back. The only script that changes anything, and only the Wi-Fi driver. |
+| `wifi-recover reload` / `reset` / `remove` | Run with `sudo`. Unload the Broadcom driver, optionally PCI-reset the card or remove and rescan it, load it again and report whether Wi-Fi came back. The only script that changes anything, and only the Wi-Fi driver. |
 | `wake-watch` | Saves a `diag` snapshot 20 s and 90 s after every wake from sleep (the newest 40 are kept), so the state at wake is recorded even if you restart before looking. |
 
 ## Install
