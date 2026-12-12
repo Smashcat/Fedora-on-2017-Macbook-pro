@@ -26,7 +26,8 @@ A setup script, a ported Touch Bar driver and notes for running Fedora on a 15" 
 | Touch ID, ambient light sensor | Not supported or not set up |
 | Custom Touch Bar graphics | Optional and experimental, see [touchbar-t1bridge/](touchbar-t1bridge/README.md) |
 
-Other models with the same chips (`13,2`, `13,3`, `14,2`) may work. They are untested, and the
+A 13" `14,2` has had a shorter round of testing: it runs, and after two fixes it sleeps and wakes. Other models
+with the same chips (`13,2`, `13,3`) may work. They are untested, and the
 13" models differ in graphics and possibly other parts.
 
 ## Before you start
@@ -291,7 +292,8 @@ your work until you trust it. Hibernate is untested and left switched off.
 | The Mac hung or took minutes to wake, because of the Thunderbolt controllers | [sleep/macbook-sleep-hook](sleep/macbook-sleep-hook) detaches them before sleep and rescans after |
 | The Wi-Fi card stopped responding | The same hook forbids D3cold on the card and its port |
 | No sound after waking: the audio driver has no wake-up code | [sleep/audio-wake-patch.py](sleep/audio-wake-patch.py) makes it set the hardware up again |
-| SSD power state | `macbook-nvme-d3cold.service` keeps it out of D3cold. It was active in all the successful tests |
+| SSD power state | `macbook-nvme-d3cold.service` keeps it out of D3cold. On a 13" `14,2`, where an earlier version missed Apple's own SSD, the Mac lost its disk on waking |
+| 13" `14,2`: the Mac woke again a few seconds after sleeping | The hook unloads the Wi-Fi driver for the sleep on this model. With the driver loaded it woke even with every wake source off |
 
 Anything plugged into USB-C is disconnected when the Mac goes to sleep and found again after it
 wakes. Unmount drives before closing the lid.
@@ -320,7 +322,7 @@ The report lists each sleep it finds and ignores any stretch where the charger w
 
 ### Known issue: built-in Wi-Fi cannot join 5 GHz after sleep
 
-On the test machine the built-in Wi-Fi card (BCM43602) can stop joining a 5 GHz network after waking. It scans and
+On both test machines (`14,3` and `14,2`) the built-in Wi-Fi card (BCM43602) can stop joining a 5 GHz network after waking. It scans and
 sees the network, but every join ends in `CTRL-EVENT-ASSOC-REJECT ... status_code=16`. **A 2.4 GHz network still
 works**, and restarting the Mac brings 5 GHz back. It was seen after sleeps of 15 hours, 25 hours and about
 9 minutes, so it does not take a long sleep.

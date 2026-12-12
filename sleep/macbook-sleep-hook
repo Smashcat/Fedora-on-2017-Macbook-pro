@@ -1,5 +1,5 @@
 #!/bin/bash
-# systemd sleep hook for MacBookPro14,3.
+# systemd sleep hook for MacBookPro14,3 and 14,2.
 # Before sleep: detach the Thunderbolt controllers (they hang the Mac otherwise)
 # and forbid fully powering off the Wi-Fi card (it does not come back).
 # After wake: look for the Thunderbolt controllers again.
@@ -21,9 +21,18 @@ case "$1" in
       logger -t macbook-sleep "removing ${upstream##*/}"
       echo 1 > "$upstream/remove"
     done
+    # 13" 14,2: with the Wi-Fi driver loaded the Mac wakes again a few seconds after sleeping (the lid shut or not,
+    # even with every wake source switched off), so take the driver down for the sleep.
+    if [ "$(cat /sys/class/dmi/id/product_name)" = MacBookPro14,2 ]; then
+      modprobe -r brcmfmac_wcc brcmfmac && : > "$state.wifi"
+    fi
     sleep 3
     ;;
   post)
+    if [ -f "$state.wifi" ]; then
+      modprobe brcmfmac || logger -t macbook-sleep "could not load brcmfmac"
+      rm -f "$state.wifi"
+    fi
     [ -f "$state" ] || exit 0
     while read -r root; do
       logger -t macbook-sleep "rescanning below ${root##*/}"
