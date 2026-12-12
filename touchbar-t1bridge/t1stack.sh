@@ -1,5 +1,5 @@
 #!/bin/bash
-# Permanent t1bridge Touch Bar stack for a MacBookPro14,3 on Fedora. Run as root:  sudo bash t1stack.sh <command>
+# Permanent t1bridge Touch Bar stack for a T1 MacBook Pro on Fedora. Run as root:  sudo bash t1stack.sh <command>
 #
 #   install    build the kernel modules with DKMS (they rebuild for new kernels), add a "Touch Bar" boot entry
 #              for the running kernel, install the sleep hook and the camera unit, and hook kernel-install so every
@@ -38,6 +38,7 @@ UDEV_MUX_SRC=/usr/lib/udev/rules.d/39-usbmuxd.rules
 UDEV_DRM=/etc/udev/rules.d/99-zz-t1bridge-touchbar.rules
 USER_UNIT=/etc/systemd/user/t1-touchbar.service
 USER_DROPIN=/etc/systemd/user/t1-touchbar.service.d
+PROVIDER=/usr/local/libexec/t1-desktop-provider
 ARGS="module_blacklist=apple_ibridge,apple_ib_tb,uvcvideo,cdc_ncm,hid_sensor_hub rd.driver.pre=t1_cfgsel,appletbdrm systemd.mask=touchbar-handover.service t1trial=1"
 # (t1trial=1 is the on-switch the installed t1bridge units and udev rules look for; the name is historical.)
 
@@ -190,6 +191,9 @@ install_userspace() {   # the t1-touchbar programs, group, units, udev rules; $1
   sed "s#/usr/lib/t1bridge/t1-touchbar#$SBIN/t1-touchbar#" "$rs/systemd/user/t1-touchbar.service" > "$USER_UNIT"
   install -d "$USER_DROPIN"
   printf '[Unit]\nConditionKernelCommandLine=t1trial\n' > "$USER_DROPIN/trial.conf"
+  # Volume, mute and media keys on the built-in Touch Bar (T1Bridge ships no provider of its own).
+  install -D -m 0755 "$(dirname "$(readlink -f "$0")")/t1-desktop-provider" "$PROVIDER" || die "t1-desktop-provider not found next to this script"
+  printf '[Service]\nEnvironment=T1BRIDGE_DESKTOP_PROVIDER=%s\n' "$PROVIDER" > "$USER_DROPIN/provider.conf"
   systemctl --global enable t1-touchbar.service
   systemctl daemon-reload
 }
@@ -197,7 +201,12 @@ install_userspace() {   # the t1-touchbar programs, group, units, udev rules; $1
 do_install() {
   need_root
   say "Checks"
-  [ "$(cat /sys/class/dmi/id/product_name)" = MacBookPro14,3 ] || die "not a MacBookPro14,3"
+  local model; model=$(cat /sys/class/dmi/id/product_name)
+  case $model in
+    MacBookPro14,3) ;;
+    MacBookPro13,2|MacBookPro13,3|MacBookPro14,2) echo "Note: $model has the same T1 chip but this stack has had little or no testing on it." ;;
+    *) die "not a T1 MacBook Pro (13,2 13,3 14,2 14,3): $model" ;;
+  esac
   command -v dkms >/dev/null || die "dkms is not installed"
   command -v dracut >/dev/null || die "dracut is not installed"
   [ -d "/lib/modules/$(uname -r)/build" ] || die "kernel-devel for $(uname -r) is not installed"
@@ -290,7 +299,7 @@ do_uninstall() {
   systemctl disable t1-uvc.service 2>/dev/null
   systemctl --global disable t1-touchbar.service 2>/dev/null
   rm -f "$UNIT_DIR/t1-touchbar-hw.service" "$UNIT_DIR/t1-touchbar-hw.socket" "$USER_UNIT" "$SBIN/t1-touchbar-hw" "$SBIN/t1-touchbar" \
-        "$UDEV_FLAG" "$UDEV_MUX" "$UDEV_DRM" "$BLACKLIST_CONF"
+        "$UDEV_FLAG" "$UDEV_MUX" "$UDEV_DRM" "$BLACKLIST_CONF" "$PROVIDER"
   rm -rf "$USER_DROPIN"
   udevadm control --reload
   systemctl daemon-reload

@@ -1,0 +1,51 @@
+#!/bin/bash
+# Desktop provider for T1Bridge's built-in Touch Bar: without one it has no volume, mute or media keys.
+# T1Bridge runs this as you (never root) about once a second for "status", and once per tap. The contract is
+# "Desktop provider v1" in T1Bridge's docs/interfaces.md; each call must finish within 500 ms.
+# Volume and mute go through wpctl (PipeWire), media keys through MPRIS on the session bus.
+[ "${1:-}" = v1 ] || exit 2
+SINK=@DEFAULT_AUDIO_SINK@
+
+players() {   # MPRIS players on the session bus, one per line
+  local name rest
+  while read -r name rest; do
+    case $name in org.mpris.MediaPlayer2.*) printf '%s\n' "$name" ;; esac
+  done < <(busctl --user --no-legend list 2>/dev/null)
+}
+
+media() {   # send $1 to the player that is playing, or else the first one
+  local p first="" target=""
+  while read -r p; do
+    [ -n "$first" ] || first=$p
+    case $(busctl --user get-property "$p" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null) in
+      *Playing*) target=$p; break ;;
+    esac
+  done < <(players)
+  target=${target:-$first}
+  [ -n "$target" ] || return 0
+  busctl --user call "$target" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$1" >/dev/null 2>&1
+}
+
+case "${2:-}" in
+  status)
+    cap=0 volume=- muted=-
+    out=$(LC_ALL=C wpctl get-volume "$SINK" 2>/dev/null)     # "Volume: 0.76" or "Volume: 0.76 [MUTED]"
+    if [[ $out =~ ^Volume:\ ([0-9]+)\.([0-9][0-9]) ]]; then
+      volume=$((10#${BASH_REMATCH[1]} * 100 + 10#${BASH_REMATCH[2]}))
+      [ "$volume" -le 100 ] || volume=100
+      muted=0; [[ $out == *MUTED* ]] && muted=1
+      cap=1
+    fi
+    [ -z "$(players)" ] || cap=$((cap + 2))
+    echo "T1BRIDGE-DESKTOP 1 $cap $volume $muted"
+    ;;
+  set-volume)
+    [[ ${3:-} =~ ^[0-9]{1,3}$ ]] && [ "$3" -le 100 ] || exit 2
+    wpctl set-volume "$SINK" "$3%" ;;
+  toggle-mute)        wpctl set-mute "$SINK" toggle ;;
+  media-previous)     media Previous ;;
+  media-play-pause)   media PlayPause ;;
+  media-next)         media Next ;;
+  show-display-brightness|show-keyboard-backlight|notify-renderer-fallback) ;;
+  *) exit 2 ;;
+esac

@@ -6,10 +6,13 @@ Bar driver, which gives you:
 
 - a Touch Bar that can draw anything (an included multiplexer lets several small apps share it, with a BACK button)
 - the T1 webcam, still working in this mode (through a software H.264 bridge, see below)
+- volume, mute and media keys on the built-in bar, through [t1-desktop-provider](t1-desktop-provider) (T1Bridge
+  leaves these to a "desktop provider" and does not ship one)
 - the Touch Bar still wakes up after sleep
 
-Tested on one machine, a MacBookPro14,3 with Fedora 45 and kernel 7.3.8. Nothing here has been tried on another model
-or another kernel. Read the limits below before you install it.
+Developed on a MacBookPro14,3 with Fedora 45 and kernel 7.3.8. It has also been installed on a 13" MacBookPro14,2,
+where the bar runs and shows the volume controls; sleep and the webcam have not been checked there. No 2016 model
+or other kernel has been tried. Read the limits below before you install it.
 
 ## What you give up
 
