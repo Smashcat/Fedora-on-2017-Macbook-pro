@@ -329,7 +329,8 @@ What was tried while it was failing, none of which brought 5 GHz back:
 
 - WPA2 and WPA3 profiles, and a new random MAC address;
 - unloading and reloading `brcmfmac`, a PCI reset, and removing the card from the bus and rescanning;
-- unloading `brcmfmac` before sleep and loading it after waking;
+- unloading `brcmfmac` before sleep and loading it after waking, also with the hook's `d3cold_allowed=0` for the card
+  turned back to 1 (the firmware lists no power resource for the card, so it was probably never powered off);
 - restarting the router, which points to the Mac's card and not to the router.
 
 So there is no fix yet. If your router gives 2.4 GHz its own network name, save it on the Mac as a fallback, or
