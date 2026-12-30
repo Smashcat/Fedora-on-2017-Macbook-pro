@@ -226,6 +226,21 @@ try:
     ed2.text_entry.set_text("LIVE")
     pump()
     check("editor: editing sends the change to the Touch Bar (no error from t1mux)", ed2.client is not None and ed2.held)
+    fake.stdin.write("down 1 20 30\n")          # tap BACK
+    fake.stdin.flush()
+    fake.stdout.readline()
+    end = time.time() + 5
+    while time.time() < end and ed2.held:
+        pump()
+        time.sleep(0.05)
+    fake.stdin.write("up 1\n")
+    fake.stdin.flush()
+    fake.stdout.readline()
+    ed2.refresh_preview()                        # what the once-a-second tick does
+    check("editor: BACK stays put, the live redraw does not take the bar back", not ed2.held and ed2.backed_out)
+    ed2.text_entry.set_text("AGAIN")
+    pump()
+    check("editor: the next edit shows it on the bar again", ed2.held)
     ed2.release_bar()
     check("editor: closing lets go of the Touch Bar", not ed2.held)
 finally:

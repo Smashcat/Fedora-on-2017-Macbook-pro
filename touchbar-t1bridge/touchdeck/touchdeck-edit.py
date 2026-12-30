@@ -122,6 +122,7 @@ class Editor(Gtk.ApplicationWindow):
             self.theme = dict(themes.DEFAULT)
         self.theme_timer = None
         self.client, self.held, self.watch = None, False, None     # our hold on the real Touch Bar
+        self.backed_out = False      # BACK was tapped: stay off the bar until something is chosen or changed here
         self.connect("close-request", lambda *_: (self.flush_save(), self.theme_timer and (GLib.source_remove(self.theme_timer), self.save_theme()),
                                                    self.release_bar()) and False)
         GLib.timeout_add_seconds(1, self.tick)
@@ -304,6 +305,7 @@ class Editor(Gtk.ApplicationWindow):
     def on_layout_selected(self, _lb, row):
         if self.loading:
             return
+        self.backed_out = False
         self.flush_save()
         self.curfile = row.fn if row else None
         self.trail, self.index = [], None
@@ -449,6 +451,7 @@ class Editor(Gtk.ApplicationWindow):
     def on_widget_selected(self, _lb, row):
         if self.loading:
             return
+        self.backed_out = False
         self.index = row.i if row else None
         self.show_props()
 
@@ -497,6 +500,7 @@ class Editor(Gtk.ApplicationWindow):
             self.refill_widgets()
 
     def changed(self, select=None):
+        self.backed_out = False
         self.refill_widgets(select=select)
         self.schedule_save()
 
@@ -579,6 +583,7 @@ class Editor(Gtk.ApplicationWindow):
         w = self.current()
         if self.loading or w is None:
             return
+        self.backed_out = False
         if key == "text":
             w["text"] = self.text_entry.get_text()
         elif key == "color":
@@ -817,6 +822,7 @@ class Editor(Gtk.ApplicationWindow):
 
     def set_theme(self, theme):
         """Use and save a new theme (the file write waits a moment so dragging a slider is not slow)."""
+        self.backed_out = False
         try:
             self.theme = themes.check(theme)
         except ValueError as e:
@@ -842,6 +848,8 @@ class Editor(Gtk.ApplicationWindow):
 
     def show_on_bar(self, widgets, look=None):
         """Show the layout being edited on the Touch Bar itself, if t1mux is running. Taps on it do nothing here."""
+        if self.backed_out:
+            return                            # otherwise the once-a-second redraw would take the bar straight back
         try:
             if self.client is None:
                 self.client = TouchbarClient()
@@ -866,7 +874,7 @@ class Editor(Gtk.ApplicationWindow):
             if ev is None:
                 return True
             if ev.get("event") == "dismissed":     # BACK was tapped on the Touch Bar
-                self.held = False
+                self.held, self.backed_out = False, True
             elif ev.get("event") == "resumed":
                 self.refresh_preview()
         return False
