@@ -234,7 +234,9 @@ If you installed the [80 MHz Wi-Fi patch](#80-mhz-wi-fi-optional), run
 `sudo bash wifi/macbook-wifi-80mhz.sh install` again too.
 
 The Touch Bar driver is rebuilt by DKMS, but a new kernel can break either driver. This was done
-successfully going from 7.3.6 to 7.3.8: sound, Touch Bar, Wi-Fi and sleep all worked afterwards.
+successfully going from 7.3.6 to 7.3.8: sound, Touch Bar, Wi-Fi and sleep all worked afterwards. Going from 7.3.8 to
+7.3.11 also worked, with the [T1Bridge Touch Bar](touchbar-t1bridge/README.md) rebuilding itself and the two
+commands above re-run: sound and 5 GHz Wi-Fi worked. Sleep has not been checked on 7.3.11.
 
 ## Check it worked
 

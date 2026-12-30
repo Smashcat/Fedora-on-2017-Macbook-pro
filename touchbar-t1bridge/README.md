@@ -21,7 +21,8 @@ or other kernel has been tried. Read the limits below before you install it.
 - The Touch Bar and the webcam are driven by the **T1 in USB configuration 2**. In that configuration the camera only
   offers H.264, so the webcam is decoded in software (about 40-45% of one core at 1280x720 while an app is using it).
   When no app is using the camera, nothing runs.
-- **Kernel updates** rebuild the modules with DKMS. That has been set up but **not yet seen through a real kernel update**.
+- **Kernel updates** rebuild the modules with DKMS and give the new kernel its own Touch Bar boot entry, which becomes
+  the default if the old one was. This has been seen through one real update (7.3.8 to 7.3.11, on the `14,3`).
   If the build fails on a new kernel, that kernel boots the normal entry (the old driver) instead.
 
 ## How it is kept safe
