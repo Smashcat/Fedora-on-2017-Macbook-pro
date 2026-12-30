@@ -120,6 +120,17 @@ JSON protocol. Included apps: `t1mux-monitor.py` (ESC, CPU, memory, temperatures
 
 `t1mux-test.py`, `t1mux-apps-test.py` and `t1fakehw.py` test it without the hardware.
 
+**Canvas apps** draw their own pixels (graphs, tickers, animation) instead of using widgets. The app draws into shared
+memory and only small "frame ready" and "free" messages cross the socket; BACK stays under `t1mux`'s control. In Python
+use `TouchbarClient.acquire_canvas()` (see `t1mux_client.py`); the protocol, for other languages, is at the top of
+`t1mux.py`. `t1mux-stocks.py` is a demo with **made-up** share prices and headlines (needs `python3-cairo` and
+`python3-gobject`):
+
+    python3 ~/t1mux/t1mux-stocks.py
+
+Measured on a `14,3` at 30 frames a second: the demo used about 2.5% of one CPU core, `t1mux` 5% and T1Bridge's hardware
+service 11% (60 frames a second: 4.5%, 10% and 20%). The effect on battery life has not been measured.
+
 GNOME toggles in `t1mux-controls.py` were not tested on real GNOME; KDE was.
 
 ## Credits

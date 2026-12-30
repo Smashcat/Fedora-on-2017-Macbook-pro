@@ -2,10 +2,12 @@
 """End-to-end test of t1mux against a fake hardware service and a dummy "stock renderer". Touches nothing real.
 Run:  python3 t1mux-test.py [outdir]     (writes frame PNGs to outdir, default /tmp)"""
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -159,6 +161,57 @@ try:
     check("refused layout does not take the Touch Bar", os.path.exists(MARK))
     C.close()
     B.close()
+
+    D = TouchbarClient(APP)
+    surface = D.acquire_canvas("D")
+    check("canvas: size is the bar without BACK", (surface.width, surface.height) == (2170 - SYS_W, 60), (surface.width, surface.height))
+    check("canvas: hardware connected", wait_for(lambda: hw("status").startswith("connected=1")))
+    i = surface.take()
+    surface.buffers[i][:] = bytes((0, 0, 255, 0)) * (surface.width * surface.height)       # red
+    surface.submit(i)
+    check("canvas: buffer comes back after it is shown", events(D, {"event": "free", "buffer": i})[0])
+    time.sleep(0.3)
+    hw("dump %s/mux-canvas.png" % OUT)
+    with open("%s/mux-canvas.png" % OUT, "rb") as f:
+        data = f.read()
+    at = data.index(b"IDAT")
+    rows = zlib.decompress(data[at + 4:at + 4 + int.from_bytes(data[at - 4:at], "big")])
+    pixel = lambda x, y: tuple(rows[y * (1 + 2170 * 3) + 1 + x * 3:][:3])
+    check("canvas: the frame is right of BACK", pixel(SYS_W, 30) == (255, 0, 0) and pixel(2169, 59) == (255, 0, 0),
+          (pixel(SYS_W, 30), pixel(2169, 59)))
+    check("canvas: BACK is still drawn by t1mux", pixel(5, 5) != (255, 0, 0), pixel(5, 5))
+    hw("down 8 %d 20" % (SYS_W + 300))
+    check("canvas: touch down", events(D, {"event": "touch", "phase": "down", "slot": 8, "x": 300, "y": 20})[0])
+    hw("move 8 %d 25" % (SYS_W + 400))
+    check("canvas: touch move", events(D, {"event": "touch", "phase": "move", "slot": 8, "x": 400, "y": 25})[0])
+    hw("up 8")
+    check("canvas: touch up", events(D, {"event": "touch", "phase": "up", "slot": 8, "x": 400, "y": 25})[0])
+
+    E = TouchbarClient(APP)
+    E.acquire("E", LB)
+    check("canvas: suspended by a newer app", events(D, {"event": "suspended"})[0])
+    i = surface.take()
+    surface.submit(i)
+    check("canvas: a hidden app gets its buffer back", events(D, {"event": "free", "buffer": i})[0])
+    E.release()
+    check("canvas: resumed", events(D, {"event": "resumed"})[0])
+
+    D._send({"op": "frame", "buffer": 7})
+    check("canvas: a bad buffer number is refused", any(e.get("event") == "error" for e in events(D, None, 0.6)[1]))
+    r, w = os.pipe()
+    socket.send_fds(D.sock, [b'{"op":"buffers"}'], [r])
+    check("canvas: a pipe is refused as a buffer", any(e.get("event") == "error" for e in events(D, None, 0.6)[1]))
+    small = os.memfd_create("small")
+    socket.send_fds(D.sock, [b'{"op":"buffers"}'], [small])
+    check("canvas: a too-small buffer is refused", any(e.get("event") == "error" for e in events(D, None, 0.6)[1]))
+    for fd in (r, w, small):
+        os.close(fd)
+    hw("down 9 20 30")
+    check("canvas: BACK dismisses it", events(D, {"event": "dismissed"})[0])
+    hw("up 9")
+    D.close()
+    E.close()
+    check("canvas: stock renderer returns", wait_for(lambda: os.path.exists(MARK)))
 finally:
     mux.terminate()
     try:

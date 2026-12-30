@@ -25,11 +25,20 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                only its alpha is used, drawn in the widget's text colour in place of the built-in pixel font
   icons       a button, key or label may add "icon":PATH, an 8-bit RGBA PNG up to 128x128 (TouchDeck makes these);
                it is drawn before the text, and a widget with an icon and no text is an icon-only button
+  canvas       an app can draw its own pixels instead of using widgets (stock graphs, tickers, animation):
+               {"op":"acquire","name":"App","canvas":true}  ->  {"event":"canvas","width":W,"height":H,"stride":BYTES}
+               {"op":"buffers"} with 1 to 3 memfds attached (SCM_RIGHTS), each at least stride*H bytes, XRGB8888
+               {"op":"frame","buffer":N}  show buffer N; do not write to it again until {"event":"free","buffer":N}
+               mux -> app {"event":"touch","phase":"down"|"move"|"up","slot":N,"x":X,"y":Y}   (x, y within the canvas)
+               Only "frame ready" and "free" messages cross the socket: pixels stay in the shared buffers. Send frames
+               only when something changes, and stop between "suspended" and "resumed".
 A BACK button at the far left is always drawn by t1mux. Tapping it takes the Touch Bar away from the top app
 ({"event":"dismissed"}), so you can always get back to the stock controls.
 Disconnecting, or crashing, releases the Touch Bar automatically.
 """
+import array
 import ctypes
+import fcntl
 import json
 import os
 import select
@@ -47,6 +56,9 @@ BUILTIN = os.environ.get("T1MUX_BUILTIN", "/usr/local/sbin/t1-touchbar")
 
 SYS_W = 110
 MAX_WIDGETS = 24
+CANVAS_W, CANVAS_H = 2170 - SYS_W, 60          # the part of the bar a canvas app draws: everything right of BACK
+CANVAS_STRIDE, MAX_BUFFERS = CANVAS_W * 4, 3
+F_GET_SEALS = 1034                             # works only on memfds (and other shared memory), so reads never block
 COLORS = {"red": (200, 40, 40), "orange": (230, 120, 30), "yellow": (230, 200, 30), "green": (80, 190, 70),
           "blue": (70, 90, 230), "cyan": (40, 170, 200), "purple": (170, 80, 220), "gray": (90, 90, 105)}
 DARK, GRID = color(34, 34, 40), color(90, 90, 105)
@@ -280,6 +292,25 @@ class AppConn:
         self.name = "?"
         self.layout = []
         self.theme = DEFAULT_THEME
+        self.canvas = False           # True: the app draws its own pixels
+        self.buffers = []             # file descriptors of its shared frame buffers
+        self.pending = None           # buffer index waiting to be shown
+        self.pixels = None            # t1mux's own copy of the last frame, so it can repaint at any time
+
+    def close_buffers(self):
+        for fd in self.buffers:
+            os.close(fd)
+        self.buffers, self.pending = [], None
+
+
+def check_buffer(fd):
+    """A buffer must be shared memory and big enough for one canvas frame. Raises ValueError."""
+    try:
+        fcntl.fcntl(fd, F_GET_SEALS)
+    except OSError:
+        raise ValueError("buffers must be memfds")
+    if os.fstat(fd).st_size < CANVAS_STRIDE * CANVAS_H:
+        raise ValueError("buffer too small: needs %d bytes" % (CANVAS_STRIDE * CANVAS_H))
 
 
 class Mux:
@@ -324,6 +355,7 @@ class Mux:
             return
         self.remove_from_stack(c)
         del self.conns[c.sock]
+        c.close_buffers()
         c.sock.close()
         log("app disconnected:", c.name)
 
@@ -339,12 +371,28 @@ class Mux:
             if self.stack:
                 self.tell(self.stack[-1], {"event": "resumed"})
 
-    def on_app_message(self, c, data):
+    def take_frame(self, c):
+        """Copy the frame waiting in an app's buffer and give the buffer back."""
+        index, c.pending = c.pending, None
+        if index is None:
+            return
+        os.preadv(c.buffers[index], [c.pixels], 0)          # a read, not a mapping: the app cannot crash us
+        self.tell(c, {"event": "free", "buffer": index})
+
+    def flush_hidden_frames(self):
+        """Frames from apps that are not on screen are taken at once, so those apps are never left waiting."""
+        for c in list(self.conns.values()):
+            if c.pending is not None and not (self.hw and self.stack and self.stack[-1] is c):
+                self.take_frame(c)
+
+    def on_app_message(self, c, data, fds=()):
+        fds = list(fds)
         try:
             msg = json.loads(data.decode())
             op = msg["op"]
             if op == "acquire":
-                layout = normalize_layout(msg.get("layout", []))
+                canvas = msg.get("canvas") is True
+                layout = [] if canvas else normalize_layout(msg.get("layout", []))
                 theme = normalize_theme(msg.get("theme"))
                 c.name = str(msg.get("name", "?"))[:32]
                 prev = self.stack[-1] if self.stack else None
@@ -353,13 +401,34 @@ class Mux:
                 self.stack.append(c)
                 c.layout = layout
                 c.theme = theme
+                c.canvas = canvas
+                if not canvas:
+                    c.close_buffers()
+                    c.pixels = None
+                elif c.pixels is None:
+                    c.pixels = bytearray(CANVAS_STRIDE * CANVAS_H)
                 self.grab, self.pressed = {}, set()
                 if prev is not None and prev is not c:
                     self.tell(prev, {"event": "suspended"})
                 self.tell(c, {"event": "acquired"})
+                if canvas:
+                    self.tell(c, {"event": "canvas", "width": CANVAS_W, "height": CANVAS_H, "stride": CANVAS_STRIDE})
                 log("acquired by", c.name)
+            elif op == "buffers":
+                if not c.canvas or not 1 <= len(fds) <= MAX_BUFFERS:
+                    raise ValueError("send 1 to %d buffers, after acquiring a canvas" % MAX_BUFFERS)
+                for fd in fds:
+                    check_buffer(fd)
+                c.close_buffers()
+                c.buffers, fds = fds, []                    # kept; the rest are closed below
+                return
+            elif op == "frame":
+                index = _int(msg["buffer"], 0, len(c.buffers) - 1, "buffer")
+                if c.pending is not None and c.pending != index:
+                    self.tell(c, {"event": "free", "buffer": c.pending})   # replaced before it was shown
+                c.pending = index
             elif op == "update":
-                layout = normalize_layout(msg.get("layout", []))
+                layout = [] if c.canvas else normalize_layout(msg.get("layout", []))
                 if "theme" in msg:
                     c.theme = normalize_theme(msg["theme"])
                 c.layout = layout
@@ -370,6 +439,9 @@ class Mux:
                 raise ValueError("unknown op")
         except (ValueError, KeyError, TypeError, UnicodeDecodeError) as e:
             self.tell(c, {"event": "error", "msg": str(e)[:100]})
+        finally:
+            for fd in fds:
+                os.close(fd)
         if self.hw and self.stack and self.stack[-1] is c:
             self.hw.dirty = True
 
@@ -384,10 +456,23 @@ class Mux:
             if not tip:
                 continue
             active.add(cid)
+            if top.canvas and cid in self.grab:
+                g = self.grab[cid]
+                if g and g[0] == "canvas":
+                    pos = (max(0, x - SYS_W), y)
+                    if pos != g[1]:
+                        self.grab[cid] = ("canvas", pos)
+                        self.tell(top, {"event": "touch", "phase": "move", "slot": cid, "x": pos[0], "y": pos[1]})
+                continue
             if cid not in self.grab:                                   # touch-down
                 target = None
                 if x < SYS_W:
                     target = ("sys",)
+                elif top.canvas:
+                    pos = (x - SYS_W, y)
+                    self.grab[cid] = ("canvas", pos)
+                    self.tell(top, {"event": "touch", "phase": "down", "slot": cid, "x": pos[0], "y": pos[1]})
+                    continue
                 else:
                     for i, rect in rects:
                         if hit(rect, x, y):
@@ -421,16 +506,26 @@ class Mux:
                     self.tell(top, {"event": "slider", "id": wd["id"], "value": v})
         for cid in [c for c in self.grab if c not in active]:         # touch-up
             g = self.grab.pop(cid)
-            if g and g[0] == "w" and g[2]["type"] == "button":
+            if g and g[0] == "canvas":
+                self.tell(top, {"event": "touch", "phase": "up", "slot": cid, "x": g[1][0], "y": g[1][1]})
+            elif g and g[0] == "w" and g[2]["type"] == "button":
                 bid = g[2]["id"]
                 self.pressed.discard(bid)
                 self.tell(top, {"event": "release", "id": bid})
             elif g and g[0] == "w" and g[2]["type"] == "key":
                 self.pressed.discard(widget_id(g[2]))
-        self.hw.dirty = True
+        if not top.canvas:                      # a canvas app decides for itself when to redraw
+            self.hw.dirty = True
 
     def paint(self, canvas):
-        draw(canvas, self.stack[-1].layout if self.stack else [], self.pressed, self.stack[-1].theme if self.stack else None)
+        top = self.stack[-1] if self.stack else None
+        draw(canvas, top.layout if top else [], self.pressed, top.theme if top else None)
+        if top and top.canvas:
+            self.take_frame(top)
+            src, width = memoryview(top.pixels), min(CANVAS_W, canvas.w - SYS_W) * 4
+            for y in range(min(CANVAS_H, canvas.h)):
+                at = (y * canvas.w + SYS_W) * 4
+                canvas.px[at:at + width] = src[y * CANVAS_STRIDE:y * CANVAS_STRIDE + width]
 
     # -- the stock renderer and the hardware connection
     def spawn_child(self):
@@ -515,17 +610,25 @@ class Mux:
                     elif s in self.conns:
                         c = self.conns[s]
                         try:
-                            data = s.recv(16384)
+                            data, ancillary, _flags, _ = s.recvmsg(16384, socket.CMSG_SPACE(MAX_BUFFERS * 4),
+                                                                   socket.MSG_CMSG_CLOEXEC)
+                            fds = array.array("i")
+                            for level, kind, raw in ancillary:
+                                if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                                    fds.frombytes(raw[:len(raw) - len(raw) % fds.itemsize])
                         except BlockingIOError:
                             continue
                         except OSError:
-                            data = b""
+                            data, fds = b"", []
                         if data:
-                            self.on_app_message(c, data)
+                            self.on_app_message(c, data, fds)
                         else:
                             self.drop_conn(c)
+                self.flush_hidden_frames()
                 if self.hw:
                     try:
+                        if self.stack and self.stack[-1].pending is not None:
+                            self.hw.dirty = True
                         self.hw.present(self.paint)
                     except (Closed, OSError) as e:
                         log("hardware connection lost:", e)
