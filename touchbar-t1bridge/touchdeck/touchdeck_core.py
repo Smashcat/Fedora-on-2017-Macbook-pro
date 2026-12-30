@@ -23,6 +23,10 @@ no variables). In a slider's command, {value} is replaced with the slider positi
 Widgets accept the same text, color and w (width in pixels) as t1mux; see t1mux.py. A button, key or label may also have
 "icon": a theme icon name ("media-playback-start") or the path of an image, drawn before the text (leave the text
 empty for an icon-only button), and "icon_style": "white", "original" or "auto" (see touchdeck_icons.py).
+
+A button that opens a program for the Touch Bar (like t1mux-stocks.py) uses "app" in place of "run":
+    {"type": "button", "text": "STOCKS", "app": ["python3", "~/t1mux/apps/t1mux-stocks.py"]}
+TouchDeck closes it again when you switch to another window. ("~" is your home folder here.)
 """
 import glob
 import json
@@ -39,7 +43,7 @@ import touchdeck_sources as sources                         # noqa: E402
 
 MAX_DEPTH = 3
 DESKTOP = {"", "plasmashell", "org.kde.plasmashell"}      # what has focus when you click the desktop or a panel
-EXTRA_KEYS = ("run", "folder", "icon_style", "source")
+EXTRA_KEYS = ("run", "folder", "icon_style", "source", "app")
 UP = "up"
 
 
@@ -81,6 +85,10 @@ def check_widgets(widgets, depth=0):
             if kind not in ("button", "slider"):
                 raise ValueError("widget %d: only buttons and sliders can have run" % n)
             parse_command(w["run"])
+        if "app" in w:
+            if kind != "button" or "run" in w or "folder" in w:
+                raise ValueError("widget %d: app goes on a button without run or folder" % n)
+            parse_command(w["app"])
         if "source" in w:
             if kind not in ("bar", "slider", "label"):
                 raise ValueError("widget %d: only bars, sliders and labels can have a source" % n)
@@ -166,7 +174,7 @@ def build(widgets, trail=(), resolve_icon=None, read=None, text_image=None):
     read(source) gives a touchdeck_sources.Reading (or None) for a widget with a "source"; its percentage becomes the bar or
     slider value and {value} and {raw} in the text are filled in.
     text_image(text) gives the PNG of that text in the theme's font (touchdeck_theme.text_image), or None for the pixel font.
-    Actions: ("run", argv), ("slider", argv), ("source", source) for a slider that sets a built-in, ("folder", widgets), ("up",)."""
+    Actions: ("run", argv), ("app", argv), ("slider", argv), ("source", source) for a slider that sets a built-in, ("folder", widgets), ("up",)."""
     row = widgets
     for folder in trail:
         row = folder
@@ -194,7 +202,9 @@ def build(widgets, trail=(), resolve_icon=None, read=None, text_image=None):
         if item["type"] in ("button", "slider"):
             ident = "%d.%d" % (depth, i)
             item["id"] = ident
-            if "folder" in w:
+            if "app" in w:
+                actions[ident] = ("app", [os.path.expanduser(a) for a in parse_command(w["app"])])
+            elif "folder" in w:
                 actions[ident] = ("folder", w["folder"])
             elif "run" in w:
                 actions[ident] = ("slider" if item["type"] == "slider" else "run", parse_command(w["run"]))

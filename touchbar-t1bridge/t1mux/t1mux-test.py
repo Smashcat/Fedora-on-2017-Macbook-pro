@@ -212,6 +212,48 @@ try:
     D.close()
     E.close()
     check("canvas: stock renderer returns", wait_for(lambda: os.path.exists(MARK)))
+
+    T, U = TouchbarClient(APP), TouchbarClient(APP)
+    T.acquire("T", LB, {"colors": {"back": "#ff0000"}})
+    events(T, {"event": "acquired"})
+    U.acquire_canvas("U")
+    time.sleep(0.4)
+    hw("dump %s/mux-inherit.png" % OUT)
+    with open("%s/mux-inherit.png" % OUT, "rb") as f:
+        data = f.read()
+    at = data.index(b"IDAT")
+    rows = zlib.decompress(data[at + 4:at + 4 + int.from_bytes(data[at - 4:at], "big")])
+    back = tuple(rows[5 * (1 + 2170 * 3) + 1 + 5 * 3:][:3])
+    check("theme: an app without one takes the BACK style of the holder below", back == (255, 0, 0), back)
+    U.close()
+    T.close()
+    check("theme: stock renderer returns", wait_for(lambda: os.path.exists(MARK)))
+
+    # the apps in apps/ start, draw, take a touch and leave on BACK
+    try:
+        import cairo, gi                                     # noqa: F401,E401
+        have_cairo = True
+    except ImportError:
+        have_cairo = False
+        print("SKIP  apps: no cairo or gi")
+    for name in ("t1mux-touch.py", "t1mux-stocks.py", "t1mux-system.py") if have_cairo else ():
+        before = int(hw("status").split("frames=")[1].split()[0])
+        app = subprocess.Popen([sys.executable, os.path.join(HERE, "apps", name)], env=dict(env, T1MUX_SOCKET=APP))
+        drew = wait_for(lambda: hw("status").startswith("connected=1") and int(hw("status").split("frames=")[1].split()[0]) > before + 1)
+        check("app %s: draws" % name, drew, hw("status"))
+        hw("down 12 1500 30")
+        time.sleep(0.2)
+        hw("move 12 1600 30")
+        time.sleep(0.3)
+        hw("dump %s/app-%s.png" % (OUT, name[6:-3]))
+        hw("up 12")
+        time.sleep(0.2)
+        check("app %s: still running after a touch" % name, app.poll() is None)
+        hw("down 13 20 30")
+        hw("up 13")
+        check("app %s: BACK ends it cleanly" % name, wait_for(lambda: app.poll() is not None) and app.returncode == 0, app.returncode)
+        if app.poll() is None:
+            app.kill()
 finally:
     mux.terminate()
     try:

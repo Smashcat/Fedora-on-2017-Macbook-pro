@@ -159,6 +159,30 @@ ed.src_arg.set_text("")
 ed.flush_save()
 check("editor: an empty command is not saved", tdedit.core.load_file(os.path.join(d, ed.curfile)).widgets[-1].get("source") != {"command": ""})
 
+# ---- apps
+ed.src_dd.set_selected(0)                                # undo the half-filled command above, so it saves again
+ed.kind.set_selected(tdedit.KINDS.index("App button"))
+ed.add_widget()
+pump()
+w = ed.current()
+check("editor: an app button starts with the stocks demo", w["app"].endswith("t1mux-stocks.py") and w["app"].startswith("python3 ")
+      and "run" not in w and ed.app_entry.get_visible() and not ed.run_entry.get_visible(), w)
+ed.app_entry.set_text("python3 ~/t1mux/apps/t1mux-system.py")
+ed.flush_save()
+saved = tdedit.core.load_file(os.path.join(d, ed.curfile))
+check("editor: the app command is saved", saved.widgets[-1]["app"] == "python3 ~/t1mux/apps/t1mux-system.py", saved.widgets[-1])
+ed.action_dd.set_selected(0)
+check("editor: Run a command keeps the command", ed.current().get("run") == "python3 ~/t1mux/apps/t1mux-system.py" and "app" not in ed.current())
+ed.action_dd.set_selected(2)
+check("editor: and back to an app", ed.current().get("app") == "python3 ~/t1mux/apps/t1mux-system.py" and "run" not in ed.current())
+ed.app_entry.set_text("")
+ed.flush_save()
+check("editor: an empty app is not saved", tdedit.core.load_file(os.path.join(d, ed.curfile)).widgets[-1]["app"] != "")
+ed.app_entry.set_text("konsole")
+ed.flush_save()
+check("editor: a chosen file becomes a command", tdedit.app_command(os.path.expanduser("~/a b.py")) == "python3 '~/a b.py'"
+      and tdedit.app_command("/usr/bin/x") == "/usr/bin/x")
+
 # ---- theme
 ed.open_theme()
 pump()

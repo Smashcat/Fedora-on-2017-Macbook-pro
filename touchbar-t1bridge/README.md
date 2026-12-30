@@ -102,7 +102,7 @@ Camera"), always present. When an app opens it, the real camera starts; a few se
 stops. It needs `ffmpeg` with H.264 decoding (Fedora's `ffmpeg-free` and `openh264` packages provide it).
 
     mkdir -p ~/.config/systemd/user ~/t1mux
-    cp t1mux/* ~/t1mux/
+    cp -r t1mux/* ~/t1mux/
     cp systemd/t1-camera.service ~/.config/systemd/user/
     systemctl --user enable --now t1-camera.service
     systemctl --user restart wireplumber.service      # so apps see the new camera without logging out
@@ -123,10 +123,22 @@ JSON protocol. Included apps: `t1mux-monitor.py` (ESC, CPU, memory, temperatures
 **Canvas apps** draw their own pixels (graphs, tickers, animation) instead of using widgets. The app draws into shared
 memory and only small "frame ready" and "free" messages cross the socket; BACK stays under `t1mux`'s control. In Python
 use `TouchbarClient.acquire_canvas()` (see `t1mux_client.py`); the protocol, for other languages, is at the top of
-`t1mux.py`. `t1mux-stocks.py` is a demo with **made-up** share prices and headlines (needs `python3-cairo` and
+`t1mux.py`.
+
+The canvas apps are in [t1mux/apps](t1mux/apps/README.md), with a guide to writing your own. `t1mux-touch.py` is the
+small one to copy: it draws your touches and a counter. `t1mux-stocks.py` is a demo with **made-up** share prices and headlines (needs `python3-cairo` and
 `python3-gobject`):
 
-    python3 ~/t1mux/t1mux-stocks.py
+    python3 ~/t1mux/apps/t1mux-stocks.py
+
+`t1mux-system.py` graphs processor load, memory, swap, temperature and network traffic, and shows disk space. To open either from a TouchDeck
+layout, give a button an `app` command. The app takes the whole bar, BACK returns to the buttons, and TouchDeck closes
+the app when you switch to another window:
+
+    {"type": "button", "text": "SYSTEM", "app": ["python3", "~/t1mux/apps/t1mux-system.py"]}
+
+In the layout editor, choose "Open a Touch Bar app" under "When tapped", then type the command or pick the program
+with "Choose…".
 
 Measured on a `14,3` at 30 frames a second: the demo used about 2.5% of one CPU core, `t1mux` 5% and T1Bridge's hardware
 service 11% (60 frames a second: 4.5%, 10% and 20%). The effect on battery life has not been measured.
@@ -156,7 +168,7 @@ makes it start at every login, and checks for what it needs. `--examples` also c
 file of yours; leave it off to start empty. Run it again after pulling updates. `bash touchdeck/uninstall.sh` removes
 it again and keeps your layouts and theme (add `--purge` to delete those too). By hand, the same steps are:
 
-    cp t1mux/*.py t1mux/t1mux.sh ~/t1mux/
+    cp -r t1mux/*.py t1mux/t1mux.sh t1mux/apps ~/t1mux/
     cp touchdeck/*.py touchdeck/touchdeck-focus.js touchdeck/touchdeck-set ~/t1mux/
     ~/t1mux/t1mux.sh on
     mkdir -p ~/.config/touchdeck/layouts ~/.config/systemd/user

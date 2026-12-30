@@ -4,6 +4,7 @@ Nothing here knows about D-Bus or the main loop; the caller supplies them, so it
   connect()         returns a connected TouchbarClient (or raises OSError)
   spawn(argv)       runs a command without waiting for it
   schedule(s, fn)   calls fn once, s seconds from now (and returns at once)
+  start(argv)       runs an "app" button's program and returns a handle with poll() and terminate()
   resolve_icon(spec, style)   optional: the PNG file for a widget's icon (see touchdeck_icons.py)
 """
 import time
@@ -20,7 +21,7 @@ HANDS_OFF = 1.5          # seconds after a slider moves before its value is read
 
 class Deck:
     def __init__(self, layouts_dir, connect, spawn, schedule, log=print, resolve_icon=None, sources=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, start=None):
         self.dir, self.connect, self.spawn, self.schedule, self.log = layouts_dir, connect, spawn, schedule, log
         self.resolve_icon, self.sources, self.clock = resolve_icon, sources, clock
         self.ticking = False
@@ -37,6 +38,9 @@ class Deck:
         self.actions = {}
         self.shown = None            # the widgets last sent to the Touch Bar
         self.due = False             # a refresh is already scheduled
+        self.start = start
+        self.apps = []               # (argv, handle) of the apps we opened for the current window, and only those
+        self.app_window = None       # class and name of the window they were opened in
         self.sliders = {}            # id -> latest value waiting to be sent
         self.slider_due = False
         self.reload()
@@ -72,6 +76,8 @@ class Deck:
     def refresh(self):
         self.due = False
         cls, name, caption = self.window
+        if self.apps and self.app_window != (cls, name):
+            self.close_apps()                     # another window: a new title alone is not
         found = core.find(self.layouts, cls, name, caption)
         if self.dismissed is not None:
             if found is not None and found.path == self.dismissed:
@@ -181,7 +187,9 @@ class Deck:
         act = self.actions.get(ident)
         if not act:
             return
-        if act[0] == "run":
+        if act[0] == "app":
+            self.open_app(act[1])
+        elif act[0] == "run":
             self.run(act[1])
         elif act[0] == "folder":
             self.trail.append(act[1])
@@ -209,6 +217,23 @@ class Deck:
                 self.run([a.replace("{value}", str(value)) for a in act[1]])
             elif act and act[0] == "source" and self.sources:
                 self.sources.write(act[1], value)
+
+    # ------------------------------------------------------------ apps
+    def open_app(self, argv):
+        self.apps = [(a, h) for a, h in self.apps if h.poll() is None]
+        if not self.start or any(a == argv for a, _h in self.apps):
+            return                                # already open
+        try:
+            self.apps.append((argv, self.start(argv)))
+            self.app_window = self.window[:2]
+        except OSError as e:
+            self.log("could not run %s: %s" % (argv[0], e))
+
+    def close_apps(self):
+        for _argv, handle in self.apps:
+            if handle.poll() is None:
+                handle.terminate()
+        self.apps = []
 
     def run(self, argv):
         try:

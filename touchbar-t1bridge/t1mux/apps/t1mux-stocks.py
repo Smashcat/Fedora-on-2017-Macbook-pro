@@ -9,12 +9,17 @@ Tap a company to see only its headlines (tap it again for all); tap the ticker t
 
 Needs python3-cairo and python3-gobject (Pango)."""
 import argparse
+import os
 import math
 import random
+import sys
 import time
 
-import cairo
-import gi
+# t1mux_client.py lives in the folder above this one
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
+
+import cairo                                       # noqa: E402
+import gi                                          # noqa: E402
 
 gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
@@ -32,6 +37,26 @@ NEWS = [("ACME", "Acme unveils a rocket skate with a brake"), ("ORBT", "Orbit Fo
         ("NIMB", "Nimbus Cloudworks says rain is up this quarter"), ("QUOR", "Quorum Ltd holds a meeting about meetings"),
         ("VLTX", "Voltaix battery lasts one day longer in tests"), ("ACME", "Acme recalls a very large magnet"),
         ("NIMB", "Nimbus hires its first full-time cloud watcher"), ("ORBT", "Orbit Foods: sourdough demand rises")]
+
+
+BORDER = (90 / 255, 90 / 255, 105 / 255)          # the grey of t1mux's button borders
+
+
+def box(cr, x, w, fill=None):
+    """A bordered panel as tall as a button. Returns (x, y, width, height) for its content: inside the 2 pixel
+    border and 1 pixel of padding."""
+    r, y, h = 8, 4, 52
+    cr.new_sub_path()
+    for cx, cy, a in ((x + w - r, y + r, -1), (x + w - r, y + h - r, 0), (x + r, y + h - r, 1), (x + r, y + r, 2)):
+        cr.arc(cx, cy, r - 1, a * math.pi / 2, (a + 1) * math.pi / 2)        # -1: the 2 pixel line stays inside
+    cr.close_path()
+    if fill:
+        cr.set_source_rgb(*fill)
+        cr.fill_preserve()
+    cr.set_source_rgb(*BORDER)
+    cr.set_line_width(2)
+    cr.stroke()
+    return x + 3, y + 3, w - 6, h - 6
 
 
 def text(cr, s, x, y, size, color, bold=False):
@@ -95,27 +120,24 @@ class Demo:
         self.cards = cairo.ImageSurface(cairo.FORMAT_RGB24, CARD_W * len(self.history), 60)
         cr = cairo.Context(self.cards)
         for i, (symbol, values) in enumerate(self.history.items()):
-            x = i * CARD_W + 8
             up = values[-1] >= values[0]
             color = GREEN if up else RED
-            if symbol == self.only:
-                cr.set_source_rgb(0.16, 0.16, 0.22)
-                cr.rectangle(x - 6, 2, CARD_W - 6, 56)
-                cr.fill()
-            used = text(cr, symbol, x, 2, 19, GREY, True)
-            used += text(cr, "%.2f" % values[-1], x + used + 8, 2, 19, WHITE, True) + 8
-            text(cr, "%+.1f%%" % ((values[-1] / values[0] - 1) * 100), x + used + 8, 4, 16, color)
+            x, y, inner, h = box(cr, i * CARD_W + 2, CARD_W - 4, (0.16, 0.16, 0.22) if symbol == self.only else None)
+            x, inner = x + 3, inner - 6                  # clear of the rounded corners
+            used = text(cr, symbol, x, y - 3, 18, GREY, True)
+            used += text(cr, "%.2f" % values[-1], x + used + 6, y - 3, 18, WHITE, True) + 6
+            text(cr, "%+.1f%%" % ((values[-1] / values[0] - 1) * 100), x + used + 6, y - 1, 15, color)
             low, high = min(values), max(values)
-            span, gw = (high - low) or 1, CARD_W - 22
-            points = [(x + n * gw / (len(values) - 1), 56 - 28 * (v - low) / span) for n, v in enumerate(values)]
+            span, gw, base = (high - low) or 1, inner, y + h
+            points = [(x + n * gw / (len(values) - 1), base - 2 - 22 * (v - low) / span) for n, v in enumerate(values)]
             cr.move_to(*points[0])
             for p in points[1:]:
                 cr.line_to(*p)
             cr.set_source_rgb(*color)
             cr.set_line_width(2)
             cr.stroke_preserve()
-            cr.line_to(x + gw, 58)
-            cr.line_to(x, 58)
+            cr.line_to(x + gw, base)
+            cr.line_to(x, base)
             cr.close_path()
             cr.set_source_rgba(*color, 0.18)
             cr.fill()
@@ -129,12 +151,13 @@ class Demo:
         cr.set_source_surface(self.cards, 0, 0)
         cr.rectangle(0, 0, self.cards.get_width(), 60)
         cr.fill()
-        left = CARD_W * len(self.history) + 12
+        start = CARD_W * len(self.history) + 2
+        left, y, room, h = box(cr, start, width - start - 2)
         cr.save()
-        cr.rectangle(left, 0, width - left, 60)
+        cr.rectangle(left, y, room, h)
         cr.clip()
         x = left - math.floor(self.offset % self.strip_w)
-        while x < width:
+        while x < left + room:
             cr.set_source_surface(self.strip, x, 0)
             cr.paint()
             x += self.strip_w

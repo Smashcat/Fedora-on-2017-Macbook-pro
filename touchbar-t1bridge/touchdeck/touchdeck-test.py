@@ -503,6 +503,46 @@ os.unlink(tpath)
 e.deck.reload()
 e.tick()
 
+# ------------------------------------------------------------------ "app" buttons
+class Handle:
+    def __init__(self, argv):
+        self.argv, self.ended = argv, False
+
+    def poll(self):
+        return 0 if self.ended else None
+
+    def terminate(self):
+        self.ended = True
+
+
+APPS = tempfile.mkdtemp(prefix="touchdeckapps-")
+with open(os.path.join(APPS, "desk.json"), "w") as f:
+    json.dump({"match": "desktop", "widgets": [{"type": "button", "text": "STOCKS", "app": "stocks ~/x"},
+                                              {"type": "button", "text": "TERM", "run": "term"}]}, f)
+started = []
+a = Env(APPS)
+a.deck.start = lambda argv: (started.append(Handle(argv)), started[-1])[1]
+a.deck.focus("desktop")
+a.tick()
+a.deck.press("0.0")
+a.deck.press("0.0")
+check("apps: the button opens the app once, with ~ expanded", len(started) == 1 and started[0].argv == ["stocks", os.path.expanduser("~/x")],
+      [h.argv for h in started])
+a.deck.press("0.1")
+check("apps: an ordinary run button is not tracked", a.spawned == [["term"]] and len(a.deck.apps) == 1)
+a.deck.focus("desktop", "", "a new title")
+a.tick()
+check("apps: a title change leaves it open", not started[0].ended)
+a.deck.focus("org.other")
+a.tick()
+check("apps: switching window closes it", started[0].ended and not a.deck.apps)
+try:
+    core.check_widgets([{"type": "button", "text": "X", "app": "a", "run": "b"}])
+    both = False
+except ValueError:
+    both = True
+check("apps: a button cannot have app and run", both)
+
 # ------------------------------------------------------------------ end to end against t1mux and the fake hardware
 HW, APP, MARK, DUMMY = (os.path.join(tmp, n) for n in ("hw.sock", "app.sock", "builtin.pid", "builtin.sh"))
 with open(DUMMY, "w") as f:

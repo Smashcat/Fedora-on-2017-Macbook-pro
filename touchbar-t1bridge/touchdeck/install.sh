@@ -33,6 +33,8 @@ command -v busctl >/dev/null || warn "busctl is missing (touchdeck-set and the S
 echo "TouchDeck: copying files to $DEST"
 mkdir -p "$DEST" "$HOME/.local/bin" "$HOME/.config/systemd/user" "$HOME/.local/share/applications" "$HOME/.config/touchdeck/layouts"
 cp "$MUX"/*.py "$MUX/t1mux.sh" "$DEST/"
+mkdir -p "$DEST/apps"
+cp "$MUX"/apps/*.py "$MUX/apps/README.md" "$DEST/apps/"
 cp "$HERE"/*.py "$HERE/touchdeck-focus.js" "$HERE/touchdeck-set" "$DEST/"
 chmod +x "$DEST/t1mux.sh" "$DEST/touchdeck-set"
 cp "$HERE/touchdeck-set" "$HOME/.local/bin/touchdeck-set"

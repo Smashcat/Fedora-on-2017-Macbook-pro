@@ -35,7 +35,25 @@ from t1proto import KEYCODES, Canvas               # noqa: E402
 
 COLOR_NAMES = ["(none)"] + sorted(COLORS)
 STYLES = ["auto", "white", "original"]
-KINDS = ["Button", "Folder button", "Slider", "Label", "Key", "Bar"]
+KINDS = ["Button", "Folder button", "Slider", "Label", "Key", "Bar", "App button"]
+ACTIONS = ["Run a command", "Open a row of buttons", "Open a Touch Bar app"]
+
+
+def app_dir():
+    """Where the Touch Bar apps are: apps/ beside this file when installed, else ../t1mux/apps."""
+    beside = os.path.join(HERE, "apps")
+    return beside if os.path.isdir(beside) else os.path.normpath(os.path.join(HERE, "..", "t1mux", "apps"))
+
+
+def app_command(path):
+    """The command that runs a chosen program file, with the home folder written as ~."""
+    home = os.path.expanduser("~")
+    if path == home or path.startswith(home + os.sep):
+        path = "~" + path[len(home):]
+    if not re.fullmatch(r"[\w@%+=:,./~-]+", path):
+        import shlex
+        path = shlex.quote(path)
+    return "python3 " + path if path.rstrip("'").endswith(".py") else path
 NEW = {
     "Button": {"type": "button", "text": "NEW", "run": ["true"]},
     "Folder button": {"type": "button", "text": "FOLDER", "folder": [{"type": "label", "text": "EMPTY"}]},
@@ -43,6 +61,7 @@ NEW = {
     "Label": {"type": "label", "text": "LABEL"},
     "Key": {"type": "key", "key": "esc"},
     "Bar": {"type": "bar", "text": "CPU {value}%", "value": 0, "source": "cpu"},
+    "App button": {"type": "button", "text": "STOCKS", "app": app_command(os.path.join(app_dir(), "t1mux-stocks.py"))},
 }
 # What a bar, slider or label can show. Index 0 is a fixed value; the last three take a text box.
 SRC_BUILTIN = list(tsrc.BUILTINS)
@@ -208,7 +227,14 @@ class Editor(Gtk.ApplicationWindow):
         self.style_dd = dropdown(STYLES, lambda: self.on_prop("icon_style"))
         self.width_spin = Gtk.SpinButton.new_with_range(0, 1500, 10)
         self.width_spin.connect("value-changed", lambda *_: self.on_prop("w"))
-        self.action_dd = dropdown(["Run a command", "Open a row of buttons"], lambda: self.on_prop("action"))
+        self.action_dd = dropdown(ACTIONS, lambda: self.on_prop("action"))
+        self.app_entry = Gtk.Entry(hexpand=True, placeholder_text="program or command, for example: python3 ~/t1mux/apps/t1mux-system.py")
+        self.app_entry.connect("changed", lambda *_: self.on_prop("app"))
+        self.app_pick = Gtk.Button(label="Choose…")
+        self.app_pick.connect("clicked", lambda *_: self.choose_app())
+        app_box = Gtk.Box(spacing=6)
+        app_box.append(self.app_entry)
+        app_box.append(self.app_pick)
         self.run_entry = Gtk.Entry(hexpand=True, placeholder_text="command, for example: konsole")
         self.run_entry.connect("changed", lambda *_: self.on_prop("run"))
         self.open_button = Gtk.Button(label="Edit the buttons inside ▸")
@@ -232,7 +258,7 @@ class Editor(Gtk.ApplicationWindow):
         for r, (key, label, widget) in enumerate((
                 ("text", "Text", self.text_entry), ("color", "Colour", self.color_dd), ("icon", "Icon", icon_box),
                 ("icon_style", "Icon colour", self.style_dd), ("w", "Width (0 = automatic)", self.width_spin),
-                ("action", "When tapped", self.action_dd), ("run", "Command", self.run_entry),
+                ("action", "When tapped", self.action_dd), ("run", "Command", self.run_entry), ("app", "App", app_box),
                 ("open", "", self.open_button), ("key", "Key", self.key_dd), ("value", "Value", self.value_spin),
                 ("source", "Shows", self.src_dd), ("src_arg", "", self.src_arg),
                 ("src_min", "Empty at (raw)", self.src_min), ("src_max", "Full at (raw)", self.src_max),
@@ -407,6 +433,8 @@ class Editor(Gtk.ApplicationWindow):
                     label += "   [%s]" % os.path.basename(w["icon"])
                 if "folder" in w:
                     label += "   ▸"
+                if "app" in w:
+                    label += "   (app)"
                 row.set_child(Gtk.Label(label=label, xalign=0, margin_top=3, margin_bottom=3, margin_start=6))
                 self.widget_list.append(row)
                 if i == select:
@@ -500,7 +528,10 @@ class Editor(Gtk.ApplicationWindow):
             if kind == "key":
                 visible = {"text", "color", "w", "icon", "icon_style", "key"}
             if kind == "button":
-                visible |= {"action"} | ({"open", "hint"} if "folder" in w else {"run"})
+                visible |= {"action"} | ({"open", "hint"} if "folder" in w else {"app", "hint"} if "app" in w else {"run"})
+                if "app" in w:
+                    self.hint.set_text("A program that draws on the Touch Bar. It takes the whole bar, BACK returns to "
+                                       "your buttons, and it is closed when you switch to another window.")
                 if "folder" in w:
                     self.hint.set_text("Tapping this swaps the Touch Bar to a row of its own buttons, with a < button to come back. "
                                        "Click the button above (or double-click it in the list) to edit that row; "
@@ -528,8 +559,9 @@ class Editor(Gtk.ApplicationWindow):
             self.icon_entry.set_text(w.get("icon", ""))
             self.style_dd.set_selected(STYLES.index(w["icon_style"]) if w.get("icon_style") in STYLES else 0)
             self.width_spin.set_value(w.get("w") or 0)
-            self.action_dd.set_selected(1 if "folder" in w else 0)
+            self.action_dd.set_selected(1 if "folder" in w else 2 if "app" in w else 0)
             self.run_entry.set_text(command_text(w.get("run")))
+            self.app_entry.set_text(command_text(w.get("app")))
             self.key_dd.set_selected(list(KEYCODES).index(w.get("key", "esc")))
             self.value_spin.set_value(w.get("value", 0))
             src = w.get("source")
@@ -579,14 +611,25 @@ class Editor(Gtk.ApplicationWindow):
                 w["run"] = run
             else:
                 w.pop("run", None)
+        elif key == "app":
+            w["app"] = self.app_entry.get_text().strip()      # left empty, the layout is not saved and says why
         elif key == "action":
-            if self.action_dd.get_selected() == 1 and "folder" not in w:
+            choice = self.action_dd.get_selected()
+            opened = choice == 1 and "folder" not in w
+            if opened:
                 w.pop("run", None)
+                w.pop("app", None)
                 w["folder"] = [{"type": "label", "text": "EMPTY"}]
-            elif self.action_dd.get_selected() == 0 and "folder" in w:
-                w.pop("folder")
+            elif choice == 2 and "app" not in w:
+                command = w.pop("run", None)
+                w.pop("folder", None)
+                w["app"] = command if command not in (None, "true", ["true"]) else NEW["App button"]["app"]
+            elif choice == 0:
+                w.pop("folder", None)
+                if "app" in w:
+                    w["run"] = w.pop("app")
             self.changed(select=self.index)
-            if "folder" in w:
+            if opened:
                 self.enter_folder()
             return
         elif key == "key":
@@ -877,6 +920,19 @@ class Editor(Gtk.ApplicationWindow):
         self.match_entry.set_text(cls)
         self.set_status("This layout is now for %s (%s)." % (cls, info.get("caption", "")))
         self.present()
+
+    def choose_app(self):
+        if self.current() is None:
+            return
+
+        def done(dialog, result):
+            try:
+                chosen = dialog.open_finish(result)
+            except GLib.Error:
+                return                                        # cancelled
+            self.app_entry.set_text(app_command(chosen.get_path()))
+        dialog = Gtk.FileDialog(title="Choose a Touch Bar app", initial_folder=Gio.File.new_for_path(app_dir()))
+        dialog.open(self, None, done)
 
     def choose_icon(self):
         if self.current() is None:

@@ -20,6 +20,7 @@ App protocol (JSON, one message per datagram) on $XDG_RUNTIME_DIR/t1mux.sock, SO
                {"type":"label","text":TEXT,"color":NAME,"w":PX}
                {"type":"slider","id":ID,"value":0-100,"text":TEXT,"color":NAME,"w":PX}
   theme       acquire and update may carry "theme":{"radius":0-30, "colors":{NAME:"#rrggbb"}, "palette":{COLOR NAME:"#rrggbb"}}, "back_img":PATH
+               an acquire without a theme takes the theme of whatever held the Touch Bar just before
                NAME is one of: button border bar_fill bar_track text label_text pressed pressed_text background back back_text
   text images any widget may add "text_img":PATH, an 8-bit RGBA PNG up to 1500x56 (TouchDeck renders text in a system font);
                only its alpha is used, drawn in the widget's text colour in place of the built-in pixel font
@@ -393,9 +394,12 @@ class Mux:
             if op == "acquire":
                 canvas = msg.get("canvas") is True
                 layout = [] if canvas else normalize_layout(msg.get("layout", []))
-                theme = normalize_theme(msg.get("theme"))
+                given = msg.get("theme")
+                theme = normalize_theme(given)
                 c.name = str(msg.get("name", "?"))[:32]
                 prev = self.stack[-1] if self.stack else None
+                if given is None and prev is not None:
+                    theme = prev.theme      # an app without a theme looks like the one it was opened over (BACK too)
                 if c in self.stack:
                     self.stack.remove(c)
                 self.stack.append(c)

@@ -47,6 +47,12 @@ def spawn(argv):
                      start_new_session=True)
 
 
+def start(argv):
+    """An "app" button's program. We keep the handle so that we can close it, and only it."""
+    return subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True,
+                            preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_DFL))
+
+
 def schedule(seconds, fn):
     GLib.timeout_add(int(seconds * 1000), lambda: (fn(), False)[1])
 
@@ -135,7 +141,7 @@ def main():
         deck.pump()
         return deck.client is not None and deck.client.fileno() == fd
 
-    deck = Deck(layouts_dir, connect, spawn, schedule, log, touchdeck_icons.resolve, Sources(spawn=spawn))
+    deck = Deck(layouts_dir, connect, spawn, schedule, log, touchdeck_icons.resolve, Sources(spawn=spawn), start=start)
     service = Service(bus, deck)                              # noqa: F841
     script = FocusScript(bus)
 
@@ -179,6 +185,7 @@ def main():
         loop.run()
     finally:
         script.unload()
+        deck.close_apps()
         deck.release()
 
 
